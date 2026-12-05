@@ -13,7 +13,15 @@ import {
 } from "lucide-react";
 import CodeEditor from "@/components/CodeEditor";
 
-type SupportedLang = "javascript" | "python" | "typescript" | "html" | "sql";
+type SupportedLang =
+  | "javascript"
+  | "python"
+  | "typescript"
+  | "html"
+  | "sql"
+  | "cpp"
+  | "rust"
+  | "go";
 
 interface CodeTemplate {
   name: string;
@@ -190,21 +198,141 @@ daftarKursus.forEach(c => {
   sql: [
     {
       name: "SELECT & Aggregation Demo",
-      code: `-- Simulasi SQL Query di Learnify
-SELECT 
-    'Platform Learnify' AS nama_sistem,
-    'PostgreSQL 15' AS database_engine,
-    CURRENT_TIMESTAMP AS waktu_eksekusi;`,
+      code: `-- Simulasi SQL Query (SQLite In-Memory)
+CREATE TABLE kursus (
+    id INTEGER PRIMARY KEY,
+    judul TEXT NOT NULL,
+    kategori TEXT NOT NULL,
+    peserta INTEGER NOT NULL
+);
+
+INSERT INTO kursus (judul, kategori, peserta) VALUES
+    ('CPNS TWK Masterclass', 'CPNS & ASN', 320),
+    ('CPNS TIU Masterclass', 'CPNS & ASN', 290),
+    ('TypeScript Modern', 'Web Development', 185);
+
+SELECT
+    kategori,
+    COUNT(*) AS jumlah_kursus,
+    SUM(peserta) AS total_peserta
+FROM kursus
+GROUP BY kategori
+ORDER BY total_peserta DESC;`,
+    },
+  ],
+  cpp: [
+    {
+      name: "STL Vector & Sorting",
+      code: `// C++17 — Vector & Algoritma STL
+#include <iostream>
+#include <vector>
+#include <algorithm>
+
+int main() {
+    std::vector<int> nilai = {78, 95, 62, 88, 91};
+    std::sort(nilai.begin(), nilai.end(), std::greater<int>());
+
+    std::cout << "Nilai Terurut (Tertinggi -> Terendah): ";
+    for (int n : nilai) {
+        std::cout << n << " ";
+    }
+    std::cout << "\\nNilai Maksimum: " << nilai.front() << std::endl;
+    return 0;
+}`,
+    },
+    {
+      name: "Rekursi Fibonacci C++",
+      code: `// Rekursi & Memoization sederhana di C++
+#include <iostream>
+#include <vector>
+
+int main() {
+    int n = 10;
+    std::vector<long long> fib(n, 0);
+    fib[0] = 0;
+    fib[1] = 1;
+    for (int i = 2; i < n; i++) {
+        fib[i] = fib[i - 1] + fib[i - 2];
+    }
+    for (int i = 0; i < n; i++) {
+        std::cout << "F(" << i << ") = " << fib[i] << "\\n";
+    }
+    return 0;
+}`,
+    },
+  ],
+  rust: [
+    {
+      name: "Ownership, Struct & Match",
+      code: `// Rust — Struct, Method & Pattern Matching
+struct Peserta {
+    nama: String,
+    skor: u32,
+}
+
+impl Peserta {
+    fn status(&self) -> &'static str {
+        match self.skor {
+            90..=100 => "Lulus Cum Laude",
+            70..=89 => "Lulus Kompeten",
+            _ => "Perlu Latihan Lagi",
+        }
+    }
+}
+
+fn main() {
+    let daftar = vec![
+        Peserta { nama: String::from("Andi"), skor: 94 },
+        Peserta { nama: String::from("Budi"), skor: 76 },
+        Peserta { nama: String::from("Citra"), skor: 64 },
+    ];
+
+    for p in &daftar {
+        println!("{}: {} ({})", p.nama, p.skor, p.status());
+    }
+}`,
+    },
+  ],
+  go: [
+    {
+      name: "Slice, Map & Function Go",
+      code: `// Go — Slice, Map & Perulangan
+package main
+
+import "fmt"
+
+func hitungRataRata(nilai []int) float64 {
+    total := 0
+    for _, v := range nilai {
+        total += v
+    }
+    return float64(total) / float64(len(nilai))
+}
+
+func main() {
+    skor := map[string][]int{
+        "TWK": {85, 90, 95},
+        "TIU": {95, 100, 105},
+        "TKP": {175, 182, 190},
+    }
+
+    for subtes, daftar := range skor {
+        fmt.Printf("%s -> Rata-rata: %.2f\\n", subtes, hitungRataRata(daftar))
+    }
+}`,
     },
   ],
 };
 
 const LANG_DETAILS = [
   { id: "javascript", label: "JavaScript", type: "Browser / Sandbox" },
+  { id: "typescript", label: "TypeScript", type: "Server / Sandbox" },
   { id: "python", label: "Python", type: "Server-side" },
-  { id: "typescript", label: "TypeScript", type: "Browser / Sandbox" },
+  { id: "sql", label: "SQL", type: "In-Memory SQLite" },
+  { id: "cpp", label: "C++", type: "Server (g++)" },
+  { id: "rust", label: "Rust", type: "Server (rustc)" },
+  { id: "go", label: "Go", type: "Server (go run)" },
   { id: "html", label: "HTML & CSS", type: "Live Preview" },
-  { id: "sql", label: "SQL", type: "Query Runner" },
 ] as const;
 
 export default function PlaygroundClient() {

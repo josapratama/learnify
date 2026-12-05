@@ -23,12 +23,14 @@ FROM node:22-alpine AS runner
 
 WORKDIR /app
 
-RUN apk add --no-cache openssl libc6-compat python3
+RUN apk add --no-cache openssl libc6-compat python3 g++ go rust
 
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV GOCACHE=/tmp/go-cache
+ENV GOPATH=/tmp/go
 
 # Copy standalone output and static assets
 COPY --from=builder /app/.next/standalone ./

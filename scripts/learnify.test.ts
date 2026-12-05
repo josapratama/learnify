@@ -14,11 +14,16 @@ describe("Learnify Sandboxed Code Runner", () => {
 
   it("transpiles and executes TypeScript cleanly", () => {
     const tsCode = `
+      interface Kursus {
+        judul: string;
+        peserta: number;
+      }
+      const k: Kursus = { judul: "Learnify", peserta: 10 };
       const greet = (name: string): string => \`Halo, \${name}!\`;
-      console.log(greet("Learnify"));
+      console.log(greet(k.judul), k.peserta);
     `;
     const output = runSandboxedJs(tsCode, true);
-    expect(output).toBe("Halo, Learnify!");
+    expect(output).toBe("Halo, Learnify! 10");
   });
 
   it("blocks access to process, require, and host environment", () => {

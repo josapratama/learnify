@@ -16,7 +16,16 @@ const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
 
 interface CodeEditorProps {
   initialCode?: string;
-  language?: "javascript" | "typescript" | "python" | "sql" | "html" | "css";
+  language?:
+    | "javascript"
+    | "typescript"
+    | "python"
+    | "sql"
+    | "html"
+    | "css"
+    | "cpp"
+    | "rust"
+    | "go";
   title?: string;
   readOnly?: boolean;
   showRunButton?: boolean;
@@ -89,10 +98,43 @@ def faktorial(n):
 for i in range(1, 8):
     print(f"{i}! = {faktorial(i)}")`,
 
-  sql: `-- SQL Editor
+  sql: `-- SQL Editor (In-Memory SQLite)
 SELECT 
     'Halo dari SQL!' AS pesan,
     CURRENT_TIMESTAMP AS waktu_sekarang;`,
+
+  cpp: `// C++17 — Kode dikompilasi & dijalankan di server
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> angka = {1, 2, 3, 4, 5};
+    int total = 0;
+    for (int x : angka) total += x;
+    std::cout << "Total: " << total << std::endl;
+    return 0;
+}`,
+
+  rust: `// Rust — Kode dikompilasi & dijalankan di server
+fn main() {
+    let angka = [1, 2, 3, 4, 5];
+    let total: i32 = angka.iter().sum();
+    println!("Total dari Rust: {}", total);
+}`,
+
+  go: `// Go — Kode dijalankan di server
+package main
+
+import "fmt"
+
+func main() {
+    angka := []int{1, 2, 3, 4, 5}
+    total := 0
+    for _, v := range angka {
+        total += v
+    }
+    fmt.Println("Total dari Go:", total)
+}`,
 
   html: `<!DOCTYPE html>
 <html>
@@ -145,12 +187,14 @@ export default function CodeEditor({
     setOutput(null);
 
     try {
-      if (language === "javascript" || language === "typescript") {
+      if (language === "javascript") {
         const result = runJavaScript(code);
         setOutput(result);
         setActiveTab("output");
-      } else if (language === "python") {
-        // Kirim ke API untuk eksekusi server-side
+      } else if (
+        ["typescript", "python", "sql", "cpp", "rust", "go"].includes(language)
+      ) {
+        // Kirim ke API untuk eksekusi server-side (TypeScript di-transpile di server)
         const res = await fetch("/api/code/run", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -197,6 +241,9 @@ export default function CodeEditor({
     sql: "SQL",
     html: "HTML",
     css: "CSS",
+    cpp: "C++",
+    rust: "RS",
+    go: "GO",
   };
 
   return (
