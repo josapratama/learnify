@@ -1,13 +1,13 @@
 # Production Multi-stage Dockerfile for Learnify (Next.js 16 + Prisma + PostgreSQL)
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
-RUN apk add --no-cache openssl libc6-compat
+RUN apk add --no-cache openssl libc6-compat python3
 
-# Install dependencies
+# Install dependencies cleanly using lockfile with BuildKit npm cache
 COPY package.json package-lock.json* ./
-RUN npm install
+RUN --mount=type=cache,target=/root/.npm npm ci --loglevel=info --no-audit --no-fund || npm install --loglevel=info --no-audit --no-fund
 
 # Copy source files
 COPY . .
@@ -19,11 +19,11 @@ RUN npx prisma generate
 RUN npm run build
 
 # Production Runner Stage
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 
 WORKDIR /app
 
-RUN apk add --no-cache openssl libc6-compat
+RUN apk add --no-cache openssl libc6-compat python3
 
 ENV NODE_ENV=production
 ENV PORT=3000

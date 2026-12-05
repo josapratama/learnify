@@ -29,8 +29,13 @@ export async function POST(request: Request) {
     }
 
     // Verifikasi Signature Key (Keamanan)
-    const serverKey =
-      process.env.MIDTRANS_SERVER_KEY || "SB-Mid-server-YOUR_SERVER_KEY";
+    const serverKey = process.env.MIDTRANS_SERVER_KEY;
+    if (!serverKey) {
+      return NextResponse.json(
+        { message: "MIDTRANS_SERVER_KEY not configured" },
+        { status: 500 },
+      );
+    }
     const hash = crypto
       .createHash("sha512")
       .update(`${order_id}${status_code}${gross_amount}${serverKey}`)
@@ -83,19 +88,6 @@ export async function POST(request: Request) {
         user: { select: { email: true, fullName: true } },
       },
     });
-
-    // Log transaction
-    try {
-      await prisma.transactionLog.create({
-        data: {
-          orderId: order_id,
-          status: dbStatus,
-          payload: body,
-        },
-      });
-    } catch (logErr) {
-      console.warn("Could not log transaction:", logErr);
-    }
 
     // Notify User on Success
     if (dbStatus === "paid") {

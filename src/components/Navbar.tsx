@@ -20,6 +20,7 @@ import {
   Sparkles,
   BookOpen,
   Heart,
+  Trophy,
 } from "lucide-react";
 import ThemeToggle from "@/components/ThemeToggle";
 import NotificationBell from "@/components/NotificationBell";
@@ -77,6 +78,7 @@ export default function Navbar({ user, showSearch = true }: NavbarProps) {
     { href: "/courses", label: "Katalog Kursus", icon: BookOpen },
     { href: "/learning-paths", label: "Learning Paths", icon: Compass },
     { href: "/playground", label: "Playground", icon: Code2 },
+    { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
   ];
 
   const userInitials =

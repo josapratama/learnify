@@ -19,6 +19,7 @@ import { seedHtml } from "./seeders/seed-html.ts";
 import { seedCss } from "./seeders/seed-css.ts";
 import { seedLaravel } from "./seeders/seed-laravel.ts";
 import { seedPhp } from "./seeders/seed-php.ts";
+import { seedEnrichments } from "./seeders/seed-enrichments.ts";
 import { seedLearningPaths } from "./seeders/seed-learning-paths.ts";
 
 const pool = new Pool({
@@ -77,6 +78,9 @@ async function main() {
   await seedCss(prisma, instructor1);
   await seedLaravel(prisma, instructor2);
   await seedPhp(prisma, instructor3);
+
+  // Enrich 15 kursus dengan modul lanjutan, materi tambahan & kuis evaluasi akhir
+  await seedEnrichments(prisma);
 
   // Seed learning paths (setelah semua kursus dibuat)
   await seedLearningPaths(prisma);

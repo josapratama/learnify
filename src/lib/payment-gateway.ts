@@ -3,9 +3,11 @@ import crypto from "crypto";
 const PAYGATEWAY_URL =
   process.env.PAYGATEWAY_URL || "https://pay.josapratama.com";
 const PAYGATEWAY_API_KEY =
-  process.env.PAYGATEWAY_API_KEY || "pay_sec_learnify_2026";
+  process.env.PAYGATEWAY_API_KEY ||
+  (process.env.NODE_ENV === "production" ? "" : "pay_sec_learnify_dev");
 const PAYGATEWAY_WEBHOOK_SECRET =
-  process.env.PAYGATEWAY_WEBHOOK_SECRET || "whsec_learnify_super_secret_2026";
+  process.env.PAYGATEWAY_WEBHOOK_SECRET ||
+  (process.env.NODE_ENV === "production" ? "" : "whsec_learnify_dev");
 
 export interface CreatePayTransactionParams {
   orderId: string;

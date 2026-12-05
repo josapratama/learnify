@@ -60,32 +60,63 @@ Berikan jawaban yang ramah, jelas, dan mendidik dalam Bahasa Indonesia. Jika per
 
     const safeHistory = Array.isArray(history) ? history.slice(-10) : []; // Maks 10 pesan terakhir
 
-    const chat = model.startChat({
-      history: safeHistory.map((msg: { role: string; content: string }) => ({
-        role: msg.role === "user" ? "user" : "model",
-        parts: [{ text: msg.content }],
-      })),
-    });
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        const chat = model.startChat({
+          history: safeHistory.map((msg: { role: string; content: string }) => ({
+            role: msg.role === "user" ? "user" : "model",
+            parts: [{ text: msg.content }],
+          })),
+        });
 
-    const result = await chat.sendMessage(
-      `${systemPrompt}\n\nSiswa bertanya: ${message}`,
-    );
-    const response = await result.response;
-    const text = response.text();
-
-    return NextResponse.json({ text });
-  } catch (error: unknown) {
-    console.error("AI Error:", error);
-    const message = error instanceof Error ? error.message : "Unknown error";
-
-    // Handle specific Gemini errors
-    if (message.includes("API_KEY") || message.includes("API key")) {
-      return NextResponse.json(
-        { error: "Layanan AI belum dikonfigurasi. Hubungi administrator." },
-        { status: 503 },
-      );
+        const result = await chat.sendMessage(
+          `${systemPrompt}\n\nSiswa bertanya: ${message}`,
+        );
+        const response = await result.response;
+        const text = response.text();
+        return NextResponse.json({ text, provider: "gemini" });
+      } catch (geminiErr) {
+        console.warn("[AI Ask] Gemini failed, trying AI Hub fallback:", geminiErr);
+      }
     }
 
+    // Fallback to AI Hub (OpenAI-compatible endpoint)
+    const aiHubUrl = process.env.AI_HUB_URL || "https://ai-hub.josapratama.com";
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (process.env.AI_HUB_API_KEY) {
+        headers.Authorization = `Bearer ${process.env.AI_HUB_API_KEY}`;
+      }
+      const hubRes = await fetch(`${aiHubUrl}/api/v1/chat/completions`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model: "gpt-4o-mini",
+          messages: [
+            { role: "system", content: systemPrompt },
+            ...safeHistory.map((m: { role: string; content: string }) => ({
+              role: m.role === "user" ? "user" : "assistant",
+              content: m.content,
+            })),
+            { role: "user", content: message },
+          ],
+          temperature: 0.6,
+        }),
+      });
+      if (hubRes.ok) {
+        const hubData = (await hubRes.json()) as any;
+        const text = hubData?.choices?.[0]?.message?.content;
+        if (text) return NextResponse.json({ text, provider: "ai-hub" });
+      }
+    } catch {}
+
+    // Offline contextual fallback
+    return NextResponse.json({
+      text: `Berikut panduan singkat terkait "${lessonTitle || "materi ini"}": fokus pada konsep inti yang dibahas (${contentPreview ? contentPreview.slice(0, 180) + "..." : "silakan tinjau ringkasan modul"}) lalu uji pemahaman Anda melalui kuis atau code playground.`,
+      provider: "local-fallback",
+    });
+  } catch (error: unknown) {
+    console.error("AI Error:", error);
     return NextResponse.json(
       { error: "Gagal memproses permintaan AI. Coba lagi." },
       { status: 500 },

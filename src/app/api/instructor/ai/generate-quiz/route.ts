@@ -2,6 +2,7 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireValidUser } from "@/lib/auth";
+import { generateWithAiHub } from "@/lib/ai-hub";
 
 interface GeneratedQuizItem {
   question: string;
@@ -94,6 +95,29 @@ Format schema:
       } catch (geminiError) {
         console.warn("Gemini quiz generation fallback:", geminiError);
       }
+    }
+
+    if (questions.length === 0) {
+      try {
+        const hubRaw = await generateWithAiHub(
+          `Buat 3 soal pilihan ganda JSON array (question, options[4], correctOption 0-3, explanation) dalam Bahasa Indonesia untuk materi "${targetTitle}": ${targetContent.slice(0, 1200)}`,
+        );
+        if (hubRaw) {
+          const parsed = JSON.parse(hubRaw.replace(/```json/gi, "").replace(/```/g, "").trim());
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            questions = parsed.map((item: any) => ({
+              question: String(item.question || "Pertanyaan kuis"),
+              options:
+                Array.isArray(item.options) && item.options.length >= 2
+                  ? item.options.map((o: any) => String(o))
+                  : ["Opsi A", "Opsi B", "Opsi C", "Opsi D"],
+              correctOption:
+                typeof item.correctOption === "number" ? item.correctOption : 0,
+              explanation: String(item.explanation || ""),
+            }));
+          }
+        }
+      } catch {}
     }
 
     // High-quality contextual fallback questions if AI key is missing or failed

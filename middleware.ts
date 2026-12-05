@@ -1,11 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
 
+const rawJwtSecret = process.env.JWT_SECRET;
+if (!rawJwtSecret && process.env.NODE_ENV === "production") {
+  console.warn("[Security] JWT_SECRET is not set in production!");
+}
 const secret = new TextEncoder().encode(
-  process.env.JWT_SECRET || "rahasia-banget-123",
+  rawJwtSecret || (process.env.NODE_ENV === "production" ? "" : "learnify-dev-secret-change-me"),
 );
 
-const PROTECTED_PATHS = ["/dashboard", "/profile", "/instructor"];
+const PROTECTED_PATHS = [
+  "/dashboard",
+  "/profile",
+  "/instructor",
+  "/admin",
+  "/notes",
+  "/wishlist",
+  "/referral",
+];
 const AUTH_PATHS = ["/login", "/register"];
 
 export async function middleware(request: NextRequest) {

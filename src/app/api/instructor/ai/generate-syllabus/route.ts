@@ -1,6 +1,7 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { generateWithAiHub } from "@/lib/ai-hub";
 
 export async function POST(req: Request) {
   try {
@@ -99,6 +100,34 @@ Buatlah minimal 3 modul dan masing-masing modul memiliki 3-4 materi (campuran vi
         console.warn("Gemini syllabus generation fallback:", geminiError);
       }
     }
+
+    try {
+      const hubRaw = await generateWithAiHub(
+        `Buat silabus kursus "${targetTitle}" (${courseCategory || "Teknologi"}, level ${courseLevel || "BEGINNER"}) dalam format JSON array berisi 3 modul masing-masing memiliki title dan lessons[{title, contentType, bodyText}].`,
+      );
+      if (hubRaw) {
+        const parsed = JSON.parse(hubRaw.replace(/```json/gi, "").replace(/```/g, "").trim());
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const formattedSections = parsed.map((sec: any, sIdx: number) => ({
+            id: `new-sec-${Date.now()}-${sIdx}`,
+            title: sec.title || `Modul ${sIdx + 1}`,
+            orderIndex: sIdx + 1,
+            lessons: Array.isArray(sec.lessons)
+              ? sec.lessons.map((les: any, lIdx: number) => ({
+                  id: `new-les-${Date.now()}-${sIdx}-${lIdx}`,
+                  title: les.title || `Materi ${lIdx + 1}`,
+                  slug: `${(les.title || `materi-${lIdx + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now()}-${lIdx}`,
+                  contentType: les.contentType || "article",
+                  orderIndex: lIdx + 1,
+                  videoUrl: les.videoUrl || "",
+                  bodyText: les.bodyText || "",
+                }))
+              : [],
+          }));
+          return NextResponse.json({ sections: formattedSections });
+        }
+      }
+    } catch {}
 
     // High quality intelligent template fallback if AI service or API key is not ready
     const fallbackSections = [

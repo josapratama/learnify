@@ -1,7 +1,8 @@
 import { SignJWT, jwtVerify } from "jose";
 
+const rawSecret = process.env.JWT_SECRET;
 const secret = new TextEncoder().encode(
-  process.env.JWT_SECRET || "rahasia-banget-123"
+  rawSecret || (process.env.NODE_ENV === "production" ? "" : "learnify-dev-secret-change-me")
 );
 
 export async function signJWT(payload: any) {

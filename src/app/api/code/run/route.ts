@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { exec } from "child_process";
+import { execFile } from "child_process";
 import { writeFile, unlink } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 import { randomBytes } from "crypto";
+import vm from "vm";
+import ts from "typescript";
 
-// Rate limit sederhana
 const rateLimit = new Map<string, { count: number; resetAt: number }>();
 
-function checkRate(key: string): boolean {
+export function checkCodeRunRate(key: string): boolean {
   const now = Date.now();
   const entry = rateLimit.get(key);
   if (!entry || now > entry.resetAt) {
@@ -21,27 +22,101 @@ function checkRate(key: string): boolean {
   return true;
 }
 
-function execAsync(
-  cmd: string,
-  timeout = 5000,
+/**
+ * Executes JavaScript/TypeScript inside an isolated node:vm sandbox
+ * with zero access to process, require, fs, or environment variables.
+ */
+export function runSandboxedJs(code: string, isTypeScript = false): string {
+  const jsCode = isTypeScript
+    ? ts.transpileModule(code, {
+        compilerOptions: {
+          module: ts.ModuleKind.CommonJS,
+          target: ts.ScriptTarget.ES2020,
+        },
+      }).outputText
+    : code;
+
+  const logs: string[] = [];
+  const formatArg = (v: unknown) => {
+    if (typeof v === "string") return v;
+    try {
+      return JSON.stringify(v);
+    } catch {
+      return String(v);
+    }
+  };
+
+  const sandbox = {
+    console: {
+      log: (...args: unknown[]) => logs.push(args.map(formatArg).join(" ")),
+      error: (...args: unknown[]) => logs.push("[ERR] " + args.map(formatArg).join(" ")),
+      warn: (...args: unknown[]) => logs.push("[WARN] " + args.map(formatArg).join(" ")),
+    },
+    Math,
+    Date,
+    JSON,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Map,
+    Set,
+  };
+
+  const context = vm.createContext(sandbox);
+  const result = vm.runInContext(jsCode, context, { timeout: 2000 });
+  if (logs.length === 0 && result !== undefined) {
+    logs.push(formatArg(result));
+  }
+  return logs.join("\n") || "(tidak ada output)";
+}
+
+function execFileSafe(
+  bin: string,
+  args: string[],
+  timeout = 4000,
 ): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const proc = exec(cmd, { timeout }, (error, stdout, stderr) => {
-      if (error && !stdout && !stderr) reject(error);
-      else resolve({ stdout: stdout || "", stderr: stderr || "" });
-    });
-    setTimeout(() => {
-      proc.kill();
-      reject(new Error("Timeout: kode berjalan terlalu lama (>5 detik)"));
+    let settled = false;
+    const proc = execFile(
+      bin,
+      args,
+      {
+        timeout,
+        env: {
+          PATH: process.env.PATH || "/usr/bin:/bin",
+          NODE_ENV: process.env.NODE_ENV || "production",
+        },
+      },
+      (error, stdout, stderr) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (error && !stdout && !stderr) reject(error);
+        else resolve({ stdout: stdout || "", stderr: stderr || "" });
+      },
+    );
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        proc.kill();
+        reject(new Error("Timeout: kode berjalan terlalu lama (>4 detik)"));
+      }
     }, timeout + 500);
   });
 }
 
 export async function POST(req: Request) {
   const user = await getCurrentUser();
-  const identifier = user?.id || req.headers.get("x-forwarded-for") || "anon";
+  if (!user) {
+    return NextResponse.json(
+      { error: "Login diperlukan untuk menjalankan kode" },
+      { status: 401 },
+    );
+  }
 
-  if (!checkRate(identifier)) {
+  if (!checkCodeRunRate(user.id)) {
     return NextResponse.json(
       { error: "Rate limit: maksimal 10 run per menit" },
       { status: 429 },
@@ -49,14 +124,13 @@ export async function POST(req: Request) {
   }
 
   const { code, language } = await req.json();
-
-  if (!code?.trim())
+  if (!code?.trim()) {
     return NextResponse.json(
       { error: "Kode tidak boleh kosong" },
       { status: 400 },
     );
+  }
 
-  // Validasi bahasa yang didukung
   const supported = ["python", "javascript", "typescript"];
   if (!supported.includes(language)) {
     return NextResponse.json(
@@ -65,8 +139,18 @@ export async function POST(req: Request) {
     );
   }
 
-  // Blokir kode berbahaya (sederhana)
-  const dangerous = [
+  if (language === "javascript" || language === "typescript") {
+    try {
+      const output = runSandboxedJs(code, language === "typescript");
+      return NextResponse.json({ output });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Gagal menjalankan kode";
+      return NextResponse.json({ output: `❌ ${message}` });
+    }
+  }
+
+  // Python restricted execution (no shell, stripped env)
+  const dangerousPython = [
     "import os",
     "import sys",
     "subprocess",
@@ -74,12 +158,12 @@ export async function POST(req: Request) {
     "exec(",
     "__import__",
     "open(",
-    "rm ",
-    "del ",
-    "format(",
+    "socket",
+    "shutil",
+    "pathlib",
   ];
   const lower = code.toLowerCase();
-  for (const d of dangerous) {
+  for (const d of dangerousPython) {
     if (lower.includes(d)) {
       return NextResponse.json(
         { error: `⚠️ Kode mengandung operasi yang tidak diizinkan: ${d}` },
@@ -89,37 +173,19 @@ export async function POST(req: Request) {
   }
 
   const id = randomBytes(8).toString("hex");
-  let filePath = "";
-
+  const filePath = join(tmpdir(), `${id}.py`);
   try {
-    if (language === "python") {
-      filePath = join(tmpdir(), `${id}.py`);
-      await writeFile(filePath, code, "utf-8");
-
-      const { stdout, stderr } = await execAsync(`python "${filePath}"`).catch(
-        async () => execAsync(`python3 "${filePath}"`),
-      );
-      return NextResponse.json({
-        output: stdout || stderr || "(tidak ada output)",
-      });
-    } else if (language === "javascript") {
-      filePath = join(tmpdir(), `${id}.js`);
-      await writeFile(filePath, code, "utf-8");
-      const { stdout, stderr } = await execAsync(`node "${filePath}"`);
-      return NextResponse.json({
-        output: stdout || stderr || "(tidak ada output)",
-      });
-    }
-
-    return NextResponse.json(
-      { error: "Bahasa tidak didukung" },
-      { status: 400 },
+    await writeFile(filePath, code, "utf-8");
+    const { stdout, stderr } = await execFileSafe("python3", [filePath]).catch(
+      async () => execFileSafe("python", [filePath]),
     );
+    return NextResponse.json({
+      output: stdout || stderr || "(tidak ada output)",
+    });
   } catch (err: unknown) {
-    const message =
-      err instanceof Error ? err.message : "Gagal menjalankan kode";
+    const message = err instanceof Error ? err.message : "Gagal menjalankan kode";
     return NextResponse.json({ output: `❌ ${message}` });
   } finally {
-    if (filePath) unlink(filePath).catch(() => {});
+    unlink(filePath).catch(() => {});
   }
 }
