@@ -30,6 +30,7 @@ interface CodeEditorProps {
   readOnly?: boolean;
   showRunButton?: boolean;
   draftKey?: string;
+  onCodeChange?: (code: string) => void;
 }
 
 // Jalankan JS/TS di browser via sandboxed eval
@@ -175,6 +176,7 @@ export default function CodeEditor({
   readOnly = false,
   showRunButton = true,
   draftKey,
+  onCodeChange,
 }: CodeEditorProps) {
   const storageKey = `learnify:code-draft:${draftKey || language}`;
   const defaultCodeValue = initialCode || DEFAULT_CODE[language] || "";
@@ -422,7 +424,13 @@ export default function CodeEditor({
             height="300px"
             language={language === "typescript" ? "typescript" : language}
             value={code}
-            onChange={(val) => !readOnly && setCode(val || "")}
+            onChange={(val) => {
+              if (!readOnly) {
+                const nextVal = val || "";
+                setCode(nextVal);
+                onCodeChange?.(nextVal);
+              }
+            }}
             onMount={(editor, monaco) => {
               if (showRunButton && !readOnly) {
                 editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {

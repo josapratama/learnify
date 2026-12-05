@@ -21,6 +21,9 @@ import {
   BookOpen,
   Heart,
   Trophy,
+  Layers,
+  Target,
+  ClipboardCheck,
 } from "lucide-react";
 import ThemeToggle from "@/components/ThemeToggle";
 import NotificationBell from "@/components/NotificationBell";
@@ -207,6 +210,27 @@ export default function Navbar({ user, showSearch = true }: NavbarProps) {
                           >
                             <FileText className="w-4 h-4 text-emerald-500" />
                             Catatan Saya
+                          </Link>
+                          <Link
+                            href="/flashcards"
+                            className="flex items-center gap-3 px-3.5 py-2.5 text-sm font-semibold text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-xl transition"
+                          >
+                            <Layers className="w-4 h-4 text-blue-500" />
+                            Flashcard Hafalan
+                          </Link>
+                          <Link
+                            href="/review-quiz"
+                            className="flex items-center gap-3 px-3.5 py-2.5 text-sm font-semibold text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-xl transition"
+                          >
+                            <Target className="w-4 h-4 text-red-500" />
+                            Bank Soal Salah
+                          </Link>
+                          <Link
+                            href="/tryout-cpns"
+                            className="flex items-center gap-3 px-3.5 py-2.5 text-sm font-semibold text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-xl transition"
+                          >
+                            <ClipboardCheck className="w-4 h-4 text-red-600" />
+                            Tryout SKD CPNS
                           </Link>
                           <Link
                             href="/wishlist"
@@ -415,6 +439,39 @@ export default function Navbar({ user, showSearch = true }: NavbarProps) {
                       <div className="flex items-center gap-3">
                         <FileText className="w-5 h-5 text-emerald-500" />
                         <span>Catatan Saya</span>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-gray-400" />
+                    </Link>
+                    <Link
+                      href="/flashcards"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-900 transition"
+                    >
+                      <div className="flex items-center gap-3">
+                        <Layers className="w-5 h-5 text-blue-500" />
+                        <span>Flashcard Hafalan</span>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-gray-400" />
+                    </Link>
+                    <Link
+                      href="/review-quiz"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-900 transition"
+                    >
+                      <div className="flex items-center gap-3">
+                        <Target className="w-5 h-5 text-red-500" />
+                        <span>Bank Soal Salah</span>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-gray-400" />
+                    </Link>
+                    <Link
+                      href="/tryout-cpns"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-900 transition"
+                    >
+                      <div className="flex items-center gap-3">
+                        <ClipboardCheck className="w-5 h-5 text-red-600" />
+                        <span>Tryout SKD CPNS</span>
                       </div>
                       <ChevronRight className="w-4 h-4 text-gray-400" />
                     </Link>

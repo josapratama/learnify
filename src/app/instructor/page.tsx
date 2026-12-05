@@ -51,6 +51,49 @@ export default async function InstructorDashboard() {
     },
   });
 
+  const quizLessons = await prisma.lesson.findMany({
+    where: {
+      section: {
+        courseId: { in: instructorCourses.map((c) => c.id) },
+      },
+      quizzes: { some: {} },
+    },
+    include: {
+      section: { include: { course: { select: { title: true } } } },
+      quizzes: true,
+      quizAttempts: { select: { answers: true } },
+    },
+  });
+
+  const quizDifficultyStats = quizLessons
+    .flatMap((lesson) =>
+      lesson.quizzes.map((quiz, qIdx) => {
+        let attempts = 0;
+        let wrong = 0;
+        for (const att of lesson.quizAttempts) {
+          const ansArr = Array.isArray(att.answers)
+            ? (att.answers as number[])
+            : [];
+          if (typeof ansArr[qIdx] === "number") {
+            attempts++;
+            if (ansArr[qIdx] !== quiz.correctOption) wrong++;
+          }
+        }
+        const wrongPct = attempts > 0 ? Math.round((wrong / attempts) * 100) : 0;
+        return {
+          id: quiz.id,
+          question: quiz.question,
+          courseTitle: lesson.section.course.title,
+          lessonTitle: lesson.title,
+          attempts,
+          wrong,
+          wrongPct,
+        };
+      }),
+    )
+    .sort((a, b) => b.wrongPct - a.wrongPct || b.attempts - a.attempts)
+    .slice(0, 8);
+
   const totalStudents = instructorCourses.reduce(
     (acc, c) => acc + c.enrollments.length,
     0,
@@ -314,6 +357,60 @@ export default async function InstructorDashboard() {
           </div>
 
           <InstructorCoursesTable courses={instructorCourses as any} />
+        </div>
+
+        {/* Analitik Kesulitan Soal Kuis */}
+        <div className="bg-white dark:bg-gray-900 rounded-[2rem] shadow-xl shadow-gray-200/50 dark:shadow-none border border-gray-100 dark:border-gray-800 p-6 md:p-8 mt-8">
+          <div className="mb-6">
+            <h2 className="text-xl md:text-2xl font-black text-gray-900 dark:text-white tracking-tight">
+              Analitik Kesulitan Soal Kuis
+            </h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+              Pantau soal dengan tingkat kesalahan tertinggi dari percobaan siswa.
+            </p>
+          </div>
+
+          {quizDifficultyStats.length === 0 ? (
+            <p className="text-sm text-gray-400 italic">
+              Belum ada soal kuis pada kursus Anda.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {quizDifficultyStats.map((stat) => (
+                <div
+                  key={stat.id}
+                  className="p-4 rounded-2xl bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-blue-600 dark:text-blue-400 truncate">
+                      {stat.courseTitle} · {stat.lessonTitle}
+                    </p>
+                    <p className="text-sm font-bold text-gray-900 dark:text-white line-clamp-2 mt-0.5">
+                      {stat.question}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="text-xs font-bold text-gray-500 dark:text-gray-400">
+                      {stat.attempts} percobaan
+                    </span>
+                    <span
+                      className={`text-xs font-black px-3 py-1 rounded-xl ${
+                        stat.attempts === 0
+                          ? "bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300"
+                          : stat.wrongPct >= 50
+                            ? "bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300"
+                            : "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300"
+                      }`}
+                    >
+                      {stat.attempts === 0
+                        ? "Belum dicoba"
+                        : `${stat.wrongPct}% salah`}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

@@ -32,9 +32,10 @@ model User {
   notifications   Notification[]
   referrals       Referral[]       @relation("ReferrerUser")
   referredBy      Referral?        @relation("ReferredUser")
-  streak          Int              @default(0)
-  lastLearnDate   DateTime?
-  quizAttempts    QuizAttempt[]
+  streak            Int              @default(0)
+  lastLearnDate     DateTime?
+  quizAttempts      QuizAttempt[]
+  flashcardMastered String[]         @default([])
 }
 
 model Course {

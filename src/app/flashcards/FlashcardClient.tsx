@@ -97,13 +97,30 @@ export default function FlashcardClient() {
   const [masteredIds, setMasteredIds] = useState<string[]>([]);
 
   useEffect(() => {
+    let localIds: string[] = [];
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) setMasteredIds(parsed);
+        if (Array.isArray(parsed)) {
+          localIds = parsed;
+          setMasteredIds(parsed);
+        }
       }
     } catch {}
+
+    fetch("/api/flashcards/progress")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && Array.isArray(data.masteredIds)) {
+          const merged = Array.from(new Set([...localIds, ...data.masteredIds]));
+          setMasteredIds(merged);
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+          } catch {}
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const persistMastered = (next: string[]) => {
@@ -111,6 +128,11 @@ export default function FlashcardClient() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     } catch {}
+    fetch("/api/flashcards/progress", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ masteredIds: next }),
+    }).catch(() => {});
   };
 
   const handleSelectDeck = (deck: string) => {

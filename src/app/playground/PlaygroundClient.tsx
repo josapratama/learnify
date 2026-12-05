@@ -10,6 +10,7 @@ import {
   Terminal,
   Layers,
   ChevronRight,
+  Share2,
 } from "lucide-react";
 import CodeEditor from "@/components/CodeEditor";
 
@@ -339,11 +340,26 @@ export default function PlaygroundClient() {
   const [selectedLang, setSelectedLang] = useState<SupportedLang>("javascript");
   const [activeTemplateIdx, setActiveTemplateIdx] = useState(0);
   const [customSnippet, setCustomSnippet] = useState<string | null>(null);
+  const [liveCode, setLiveCode] = useState<string | null>(null);
   const [editorKey, setEditorKey] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [sharedCopied, setSharedCopied] = useState(false);
 
   useEffect(() => {
     try {
+      const params = new URLSearchParams(window.location.search);
+      const shareParam = params.get("share");
+      if (shareParam) {
+        const json = decodeURIComponent(escape(atob(shareParam)));
+        const parsed = JSON.parse(json) as { l?: string; c?: string };
+        if (parsed.l && parsed.l in TEMPLATES && typeof parsed.c === "string") {
+          setSelectedLang(parsed.l as SupportedLang);
+          setCustomSnippet(parsed.c);
+          setLiveCode(parsed.c);
+          setEditorKey((k) => k + 1);
+          return;
+        }
+      }
       const raw = localStorage.getItem("learnify:playground-snippet");
       if (!raw) return;
       localStorage.removeItem("learnify:playground-snippet");
@@ -351,6 +367,7 @@ export default function PlaygroundClient() {
       if (parsed.language && parsed.language in TEMPLATES && parsed.code) {
         setSelectedLang(parsed.language as SupportedLang);
         setCustomSnippet(parsed.code);
+        setLiveCode(parsed.code);
         setEditorKey((k) => k + 1);
       }
     } catch {}
@@ -364,23 +381,40 @@ export default function PlaygroundClient() {
     setSelectedLang(lang);
     setActiveTemplateIdx(0);
     setCustomSnippet(null);
+    setLiveCode(null);
     setEditorKey((k) => k + 1);
   };
 
   const handleTemplateChange = (idx: number) => {
     setActiveTemplateIdx(idx);
     setCustomSnippet(null);
+    setLiveCode(null);
     setEditorKey((k) => k + 1);
   };
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(activeCode);
+    navigator.clipboard.writeText(liveCode ?? activeCode);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const handleShare = () => {
+    try {
+      const payload = JSON.stringify({
+        l: selectedLang,
+        c: liveCode ?? activeCode,
+      });
+      const encoded = btoa(unescape(encodeURIComponent(payload)));
+      const url = `${window.location.origin}/playground?share=${encodeURIComponent(encoded)}`;
+      navigator.clipboard.writeText(url);
+      setSharedCopied(true);
+      setTimeout(() => setSharedCopied(false), 2200);
+    } catch {}
+  };
+
   const handleReset = () => {
     setCustomSnippet(null);
+    setLiveCode(null);
     setEditorKey((k) => k + 1);
   };
 
@@ -464,6 +498,24 @@ export default function PlaygroundClient() {
             </button>
 
             <button
+              onClick={handleShare}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-xs font-bold transition"
+              title="Bagikan Link Snippet"
+            >
+              {sharedCopied ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  <span className="text-emerald-600 dark:text-emerald-400">Link Disalin!</span>
+                </>
+              ) : (
+                <>
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>Bagikan</span>
+                </>
+              )}
+            </button>
+
+            <button
               onClick={handleReset}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 text-xs font-bold transition"
               title="Reset ke Template Awal"
@@ -479,6 +531,7 @@ export default function PlaygroundClient() {
           key={`${selectedLang}-${activeTemplateIdx}-${editorKey}`}
           language={selectedLang}
           initialCode={activeCode}
+          onCodeChange={setLiveCode}
           title={`Playground — ${LANG_DETAILS.find((l) => l.id === selectedLang)?.label}`}
           showRunButton
         />
