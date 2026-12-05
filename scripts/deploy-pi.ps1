@@ -31,7 +31,7 @@ rm -rf /tmp/learnify-build && mkdir -p /tmp/learnify-build && \
 tar -xzf /tmp/learnify-src.tar.gz -C /tmp/learnify-build && \
 rm -f /tmp/learnify-src.tar.gz && \
 docker build --network=host -t $ImageName /tmp/learnify-build && \
-docker inspect $ContainerName --format '{{range .Config.Env}}{{println .}}{{end}}' > /tmp/learnify.env && \
+docker inspect $ContainerName --format '{{range .Config.Env}}{{println .}}{{end}}' | sed 's/host\.docker\.internal:14163/db-035f2226-learnify:5432/g' > /tmp/learnify.env && \
 docker rm -f $ContainerName || true && \
 docker run -d --name $ContainerName --restart unless-stopped --network minivps-network --add-host=host.docker.internal:host-gateway --env-file /tmp/learnify.env -p ${HostPort}:3000 $ImageName && \
 rm -rf /tmp/learnify-build /tmp/learnify.env
