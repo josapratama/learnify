@@ -195,11 +195,19 @@ const server = http.createServer(async (req, res) => {
   }
 
   let raw = "";
+  let tooLarge = false;
   req.on("data", (chunk) => {
+    if (tooLarge) return;
     raw += chunk;
-    if (raw.length > 200_000) req.destroy();
+    if (raw.length > 200_000) {
+      tooLarge = true;
+      res.writeHead(413, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Kode terlalu besar (maks 200KB)" }));
+      req.destroy();
+    }
   });
   req.on("end", async () => {
+    if (tooLarge) return;
     try {
       const body = JSON.parse(raw);
       const output = await handleRun(body);

@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   Sparkles,
   Upload,
+  Download,
 } from "lucide-react";
 import { parseQuizImport } from "@/lib/quiz-import";
 
@@ -25,6 +26,7 @@ interface Quiz {
   question: string;
   options: string[];
   correctOption: number;
+  optionScores?: number[];
   explanation: string | null;
 }
 
@@ -44,6 +46,7 @@ function makeEmptyDraft(): QuizDraft {
     question: "",
     options: ["", "", "", ""],
     correctOption: 0,
+    optionScores: [],
     explanation: "",
   };
 }
@@ -85,14 +88,32 @@ function QuizForm({
     onChange({ ...form, options: opts });
   };
 
+  const setOptionScore = (idx: number, val: string) => {
+    const num = val === "" ? 0 : Math.min(5, Math.max(0, Number(val) || 0));
+    const scores = form.options.map((_, i) => form.optionScores?.[i] ?? 0);
+    scores[idx] = num;
+    onChange({ ...form, optionScores: scores });
+  };
+
   const addOption = () => {
     if (form.options.length >= 6) return;
-    onChange({ ...form, options: [...form.options, ""] });
+    onChange({
+      ...form,
+      options: [...form.options, ""],
+      optionScores:
+        form.optionScores && form.optionScores.length > 0
+          ? [...form.optionScores, 0]
+          : form.optionScores,
+    });
   };
 
   const removeOption = (idx: number) => {
     if (form.options.length <= 2) return;
     const opts = form.options.filter((_, i) => i !== idx);
+    const scores =
+      form.optionScores && form.optionScores.length > 0
+        ? form.optionScores.filter((_, i) => i !== idx)
+        : form.optionScores;
     const correct =
       form.correctOption >= opts.length
         ? opts.length - 1
@@ -101,7 +122,7 @@ function QuizForm({
           : form.correctOption > idx
             ? form.correctOption - 1
             : form.correctOption;
-    onChange({ ...form, options: opts, correctOption: correct });
+    onChange({ ...form, options: opts, optionScores: scores, correctOption: correct });
   };
 
   return (
@@ -156,6 +177,17 @@ function QuizForm({
                 placeholder={`Pilihan ${String.fromCharCode(65 + i)}`}
                 value={opt}
                 onChange={(e) => setOption(i, e.target.value)}
+              />
+
+              <input
+                type="number"
+                min={0}
+                max={5}
+                title="Bobot skor TKP (0-5, opsional)"
+                placeholder="Skor"
+                value={form.optionScores?.[i] ? form.optionScores[i] : ""}
+                onChange={(e) => setOptionScore(i, e.target.value)}
+                className="w-16 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl px-2 py-2 text-xs text-center font-mono text-gray-700 dark:text-gray-200"
               />
 
               <button
@@ -391,6 +423,7 @@ export default function QuizEditor({
       question: quiz.question,
       options: [...quiz.options],
       correctOption: quiz.correctOption,
+      optionScores: quiz.optionScores ? [...quiz.optionScores] : [],
       explanation: quiz.explanation ?? "",
     });
     setError(null);
@@ -463,6 +496,51 @@ export default function QuizEditor({
     );
   }
 
+  const exportQuizzes = (format: "json" | "csv") => {
+    if (quizzes.length === 0) return;
+    let content = "";
+    let mime = "application/json;charset=utf-8";
+    if (format === "json") {
+      content = JSON.stringify(
+        quizzes.map((q) => ({
+          question: q.question,
+          options: q.options,
+          correctOption: q.correctOption,
+          ...(q.optionScores?.length ? { optionScores: q.optionScores } : {}),
+          explanation: q.explanation || "",
+        })),
+        null,
+        2,
+      );
+    } else {
+      mime = "text/csv;charset=utf-8";
+      const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+      const header =
+        "question,optionA,optionB,optionC,optionD,optionE,correctOption,explanation,optionScores";
+      const rows = quizzes.map((q) => {
+        const opts = [0, 1, 2, 3, 4].map((i) => esc(q.options[i] ?? ""));
+        const scores = q.optionScores?.length ? q.optionScores.join("|") : "";
+        return [
+          esc(q.question),
+          ...opts,
+          String(q.correctOption),
+          esc(q.explanation || ""),
+          esc(scores),
+        ].join(",");
+      });
+      content = [header, ...rows].join("\n");
+    }
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `bank-soal-${lessonId.slice(0, 8)}.${format}`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-4">
       {/* Header */}
@@ -488,6 +566,27 @@ export default function QuizEditor({
             )}
             {generatingAi ? "Membuat Kuis..." : "✨ Generate Kuis AI"}
           </button>
+
+          {quizzes.length > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={() => exportQuizzes("json")}
+                className="flex items-center gap-1.5 px-3 py-2 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-xs font-black rounded-xl hover:bg-gray-200 dark:hover:bg-gray-700 transition"
+                title="Ekspor ke JSON"
+              >
+                <Download className="w-3.5 h-3.5" /> JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => exportQuizzes("csv")}
+                className="flex items-center gap-1.5 px-3 py-2 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-xs font-black rounded-xl hover:bg-gray-200 dark:hover:bg-gray-700 transition"
+                title="Ekspor ke CSV"
+              >
+                <Download className="w-3.5 h-3.5" /> CSV
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -614,7 +713,52 @@ export default function QuizEditor({
             const isCollapsed = collapsedIds.has(quiz.id);
             const isConfirmingDelete = pendingDeleteId === quiz.id;
 
-            return (
+            const exportQuizzes = (format: "json" | "csv") => {
+    if (quizzes.length === 0) return;
+    let content = "";
+    let mime = "application/json;charset=utf-8";
+    if (format === "json") {
+      content = JSON.stringify(
+        quizzes.map((q) => ({
+          question: q.question,
+          options: q.options,
+          correctOption: q.correctOption,
+          ...(q.optionScores?.length ? { optionScores: q.optionScores } : {}),
+          explanation: q.explanation || "",
+        })),
+        null,
+        2,
+      );
+    } else {
+      mime = "text/csv;charset=utf-8";
+      const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+      const header =
+        "question,optionA,optionB,optionC,optionD,optionE,correctOption,explanation,optionScores";
+      const rows = quizzes.map((q) => {
+        const opts = [0, 1, 2, 3, 4].map((i) => esc(q.options[i] ?? ""));
+        const scores = q.optionScores?.length ? q.optionScores.join("|") : "";
+        return [
+          esc(q.question),
+          ...opts,
+          String(q.correctOption),
+          esc(q.explanation || ""),
+          esc(scores),
+        ].join(",");
+      });
+      content = [header, ...rows].join("\n");
+    }
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `bank-soal-${lessonId.slice(0, 8)}.${format}`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  return (
               <div
                 key={quiz.id}
                 className="border border-gray-100 dark:border-gray-800 rounded-2xl overflow-hidden bg-white dark:bg-gray-900"

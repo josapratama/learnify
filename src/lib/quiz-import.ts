@@ -89,17 +89,23 @@ export function parseQuizImport(raw: string): QuizImportItem[] {
   if (lines.length === 0) throw new Error("CSV kosong.");
 
   const firstCols = parseCsvLine(lines[0]).map((c) => c.toLowerCase());
-  const startIdx = firstCols[0] === "question" || firstCols[0] === "pertanyaan" ? 1 : 0;
+  const hasHeader = firstCols[0] === "question" || firstCols[0] === "pertanyaan";
+  const headerHasFiveOptions =
+    hasHeader &&
+    firstCols.some((c) => c === "optione" || c === "opsie" || c === "pilihan e");
+  const startIdx = hasHeader ? 1 : 0;
 
   const items: QuizImportItem[] = [];
   for (let i = startIdx; i < lines.length; i++) {
     const cols = parseCsvLine(lines[i]);
     const question = cols[0] ?? "";
-    const options = cols.slice(1, 5).filter((o) => o.length > 0);
-    const correctOption = parseCorrectIndex(cols[5] ?? "0", options.length);
-    const explanation = cols[6]?.trim() || null;
-    const optionScores = cols[7]
-      ? cols[7].split("|").map((n) => Number(n.trim()) || 0)
+    const useFiveOptions = headerHasFiveOptions || cols.length >= 9;
+    const optEnd = useFiveOptions ? 6 : 5;
+    const options = cols.slice(1, optEnd).filter((o) => o.length > 0);
+    const correctOption = parseCorrectIndex(cols[optEnd] ?? "0", options.length);
+    const explanation = cols[optEnd + 1]?.trim() || null;
+    const optionScores = cols[optEnd + 2]
+      ? cols[optEnd + 2].split("|").map((n) => Number(n.trim()) || 0)
       : [];
 
     if (!question || options.length < 2) {

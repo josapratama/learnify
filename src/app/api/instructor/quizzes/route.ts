@@ -130,7 +130,7 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { id, question, options, correctOption, explanation } =
+  const { id, question, options, correctOption, optionScores, explanation } =
     await req.json();
   if (!id) {
     return NextResponse.json({ error: "id required" }, { status: 400 });
@@ -144,13 +144,24 @@ export async function PATCH(req: Request) {
     },
   });
 
-  if (!quiz || quiz.lesson.section.course.instructorId !== user.id) {
+  if (
+    !quiz ||
+    (quiz.lesson.section.course.instructorId !== user.id && user.role !== "admin")
+  ) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
   const updated = await prisma.quiz.update({
     where: { id },
-    data: { question, options, correctOption, explanation },
+    data: {
+      question,
+      options,
+      correctOption,
+      ...(Array.isArray(optionScores)
+        ? { optionScores: optionScores.map((n: unknown) => Number(n) || 0) }
+        : {}),
+      explanation,
+    },
   });
 
   return NextResponse.json(updated);
@@ -176,7 +187,10 @@ export async function DELETE(req: Request) {
     },
   });
 
-  if (!quiz || quiz.lesson.section.course.instructorId !== user.id) {
+  if (
+    !quiz ||
+    (quiz.lesson.section.course.instructorId !== user.id && user.role !== "admin")
+  ) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 

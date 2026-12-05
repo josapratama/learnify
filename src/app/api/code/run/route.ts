@@ -265,6 +265,35 @@ export async function POST(req: Request) {
     }
   }
 
+const BLOCKED_PATTERNS_BY_LANG: Record<string, string[]> = {
+  python: [
+    "import os",
+    "import sys",
+    "subprocess",
+    "eval(",
+    "exec(",
+    "__import__",
+    "open(",
+    "socket",
+    "shutil",
+    "pathlib",
+  ],
+  cpp: ["system(", "popen(", "fork(", "execv", "execl", "<sys/socket.h>"],
+  rust: ["std::process", "std::net", "std::fs"],
+  go: ['"os/exec"', '"net"', '"syscall"', '"unsafe"'],
+};
+
+  const blockedPatterns = BLOCKED_PATTERNS_BY_LANG[language];
+  if (blockedPatterns) {
+    const blocked = checkBlockedPatterns(code, blockedPatterns);
+    if (blocked) {
+      return NextResponse.json(
+        { error: `⚠️ Kode mengandung operasi yang tidak diizinkan: ${blocked}` },
+        { status: 400 },
+      );
+    }
+  }
+
   // Jika CODE_RUNNER_URL dikonfigurasi, delegasikan ke container sandbox terpisah
   const runnerUrl = process.env.CODE_RUNNER_URL;
   if (runnerUrl) {
@@ -314,25 +343,6 @@ export async function POST(req: Request) {
   }
 
   if (language === "python") {
-    const blocked = checkBlockedPatterns(code, [
-      "import os",
-      "import sys",
-      "subprocess",
-      "eval(",
-      "exec(",
-      "__import__",
-      "open(",
-      "socket",
-      "shutil",
-      "pathlib",
-    ]);
-    if (blocked) {
-      return NextResponse.json(
-        { error: `⚠️ Kode mengandung operasi yang tidak diizinkan: ${blocked}` },
-        { status: 400 },
-      );
-    }
-
     const id = randomBytes(8).toString("hex");
     const filePath = join(tmpdir(), `${id}.py`);
     try {
@@ -358,21 +368,6 @@ export async function POST(req: Request) {
   }
 
   if (language === "cpp") {
-    const blocked = checkBlockedPatterns(code, [
-      "system(",
-      "popen(",
-      "fork(",
-      "execv",
-      "execl",
-      "<sys/socket.h>",
-    ]);
-    if (blocked) {
-      return NextResponse.json(
-        { error: `⚠️ Kode mengandung operasi yang tidak diizinkan: ${blocked}` },
-        { status: 400 },
-      );
-    }
-
     const id = randomBytes(8).toString("hex");
     const srcPath = join(tmpdir(), `${id}.cpp`);
     const outPath = join(tmpdir(), `${id}.out`);
@@ -403,18 +398,6 @@ export async function POST(req: Request) {
   }
 
   if (language === "rust") {
-    const blocked = checkBlockedPatterns(code, [
-      "std::process",
-      "std::net",
-      "std::fs",
-    ]);
-    if (blocked) {
-      return NextResponse.json(
-        { error: `⚠️ Kode mengandung operasi yang tidak diizinkan: ${blocked}` },
-        { status: 400 },
-      );
-    }
-
     const id = randomBytes(8).toString("hex");
     const srcPath = join(tmpdir(), `${id}.rs`);
     const outPath = join(tmpdir(), `${id}.out`);
@@ -447,19 +430,6 @@ export async function POST(req: Request) {
   }
 
   // Go
-  const blockedGo = checkBlockedPatterns(code, [
-    '"os/exec"',
-    '"net"',
-    '"syscall"',
-    '"unsafe"',
-  ]);
-  if (blockedGo) {
-    return NextResponse.json(
-      { error: `⚠️ Kode mengandung operasi yang tidak diizinkan: ${blockedGo}` },
-      { status: 400 },
-    );
-  }
-
   const id = randomBytes(8).toString("hex");
   const goPath = join(tmpdir(), `${id}.go`);
   const goBinPath = join(tmpdir(), `${id}.gobin`);

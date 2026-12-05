@@ -14,6 +14,7 @@ import {
   Timer,
   Trophy,
   XCircle,
+  Printer,
 } from "lucide-react";
 import {
   formatCountdown,
@@ -289,7 +290,15 @@ export default function TryoutCpnsClient({
             diskalakan ke skor maksimum resmi (TWK 150, TIU 175, TKP 225).
           </p>
 
-          <div className="flex flex-wrap justify-center gap-3">
+          <div className="flex flex-wrap justify-center gap-3 print:hidden">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 font-bold text-sm hover:bg-gray-800 dark:hover:bg-white transition"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Cetak / Simpan PDF Rapor</span>
+            </button>
             <button
               type="button"
               onClick={() => setShowReview((r) => !r)}

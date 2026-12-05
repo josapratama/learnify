@@ -249,5 +249,13 @@ describe("Shuffle, SRS, and Tryout Scoring", () => {
     expect(fromCsv.length).toBe(1);
     expect(fromCsv[0].correctOption).toBe(1);
     expect(fromCsv[0].optionScores).toEqual([1, 5, 2, 1]);
+
+    const fromCsv5 = parseQuizImport(
+      `question,optionA,optionB,optionC,optionD,optionE,correctOption,explanation,optionScores\n"TKP 5 opsi",OpsiA,OpsiB,OpsiC,OpsiD,OpsiE,E,Skor 5 di E,1|2|3|4|5`,
+    );
+    expect(fromCsv5.length).toBe(1);
+    expect(fromCsv5[0].options.length).toBe(5);
+    expect(fromCsv5[0].correctOption).toBe(4);
+    expect(fromCsv5[0].optionScores).toEqual([1, 2, 3, 4, 5]);
   });
 });
