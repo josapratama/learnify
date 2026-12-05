@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
-import { Play, RotateCcw, Copy, Check, Loader2, Terminal } from "lucide-react";
+import { Play, RotateCcw, Copy, Check, Loader2, Terminal, Keyboard } from "lucide-react";
 
 // Lazy load Monaco Editor agar tidak memberatkan initial bundle
 const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
@@ -29,6 +29,7 @@ interface CodeEditorProps {
   title?: string;
   readOnly?: boolean;
   showRunButton?: boolean;
+  draftKey?: string;
 }
 
 // Jalankan JS/TS di browser via sandboxed eval
@@ -173,14 +174,41 @@ export default function CodeEditor({
   title,
   readOnly = false,
   showRunButton = true,
+  draftKey,
 }: CodeEditorProps) {
-  const [code, setCode] = useState(initialCode || DEFAULT_CODE[language] || "");
+  const storageKey = `learnify:code-draft:${draftKey || language}`;
+  const defaultCodeValue = initialCode || DEFAULT_CODE[language] || "";
+  const [code, setCode] = useState(defaultCodeValue);
+  const [stdin, setStdin] = useState("");
+  const [showStdin, setShowStdin] = useState(false);
   const [output, setOutput] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState<"code" | "output" | "preview">(
     "code",
   );
+  const supportsStdin = ["python", "cpp", "rust", "go"].includes(language);
+
+  useEffect(() => {
+    if (readOnly || initialCode) return;
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved && saved.trim().length > 0) {
+        setCode(saved);
+      }
+    } catch {}
+  }, [storageKey, readOnly, initialCode]);
+
+  useEffect(() => {
+    if (readOnly) return;
+    try {
+      if (code === defaultCodeValue) {
+        localStorage.removeItem(storageKey);
+      } else {
+        localStorage.setItem(storageKey, code);
+      }
+    } catch {}
+  }, [code, defaultCodeValue, storageKey, readOnly]);
 
   const handleRun = useCallback(async () => {
     setRunning(true);
@@ -198,7 +226,11 @@ export default function CodeEditor({
         const res = await fetch("/api/code/run", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code, language }),
+          body: JSON.stringify({
+            code,
+            language,
+            ...(supportsStdin && stdin ? { stdin } : {}),
+          }),
         });
         const data = await res.json();
         setOutput(data.output || data.error || "Tidak ada output");
@@ -215,7 +247,12 @@ export default function CodeEditor({
     } finally {
       setRunning(false);
     }
-  }, [code, language]);
+  }, [code, language, stdin, supportsStdin]);
+
+  const handleRunRef = useRef(handleRun);
+  useEffect(() => {
+    handleRunRef.current = handleRun;
+  }, [handleRun]);
 
   const handleCopy = () => {
     navigator.clipboard.writeText(code);
@@ -224,9 +261,13 @@ export default function CodeEditor({
   };
 
   const handleReset = () => {
-    setCode(initialCode || DEFAULT_CODE[language] || "");
+    setCode(defaultCodeValue);
+    setStdin("");
     setOutput(null);
     setActiveTab("code");
+    try {
+      localStorage.removeItem(storageKey);
+    } catch {}
   };
 
   const previewHtml =
@@ -247,7 +288,15 @@ export default function CodeEditor({
   };
 
   return (
-    <div className="rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-700 shadow-lg my-6">
+    <div
+      className="rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-700 shadow-lg my-6"
+      onKeyDown={(e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && showRunButton && !readOnly) {
+          e.preventDefault();
+          handleRunRef.current();
+        }
+      }}
+    >
       {/* Header */}
       <div className="bg-gray-800 px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -301,32 +350,70 @@ export default function CodeEditor({
       </div>
 
       {/* Tabs */}
-      <div className="bg-gray-900 flex border-b border-gray-700">
-        {[
-          "code",
-          ...(output !== null ? ["output"] : []),
-          ...(["html", "css"].includes(language) ? ["preview"] : []),
-        ].map((tab) => (
-          <button
-            key={tab}
-            onClick={() => setActiveTab(tab as "code" | "output" | "preview")}
-            className={`px-4 py-2 text-xs font-bold capitalize transition ${
-              activeTab === tab
-                ? "text-white border-b-2 border-blue-500"
-                : "text-gray-500 hover:text-gray-300"
-            }`}
-          >
-            {tab === "output" ? (
-              <>
-                <Terminal className="w-3.5 h-3.5 inline mr-1" />
-                Output
-              </>
-            ) : (
-              tab
-            )}
-          </button>
-        ))}
+      <div className="bg-gray-900 flex items-center justify-between border-b border-gray-700 pr-3">
+        <div className="flex">
+          {[
+            "code",
+            ...(output !== null ? ["output"] : []),
+            ...(["html", "css"].includes(language) ? ["preview"] : []),
+          ].map((tab) => (
+            <button
+              key={tab}
+              onClick={() => setActiveTab(tab as "code" | "output" | "preview")}
+              className={`px-4 py-2 text-xs font-bold capitalize transition ${
+                activeTab === tab
+                  ? "text-white border-b-2 border-blue-500"
+                  : "text-gray-500 hover:text-gray-300"
+              }`}
+            >
+              {tab === "output" ? (
+                <>
+                  <Terminal className="w-3.5 h-3.5 inline mr-1" />
+                  Output
+                </>
+              ) : (
+                tab
+              )}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {supportsStdin && !readOnly && (
+            <button
+              type="button"
+              onClick={() => setShowStdin((s) => !s)}
+              className={`text-[11px] font-bold px-2.5 py-1 rounded-md transition ${
+                showStdin || stdin
+                  ? "bg-blue-600/30 text-blue-300 border border-blue-500/40"
+                  : "text-gray-400 hover:text-gray-200"
+              }`}
+            >
+              Input (stdin)
+            </button>
+          )}
+          {showRunButton && !readOnly && (
+            <span className="hidden sm:inline-flex items-center gap-1 text-[10px] text-gray-500 font-mono">
+              <Keyboard className="w-3 h-3" /> Ctrl+Enter
+            </span>
+          )}
+        </div>
       </div>
+
+      {supportsStdin && showStdin && !readOnly && (
+        <div className="bg-gray-950 border-b border-gray-800 px-4 py-2.5">
+          <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1">
+            Standard Input (stdin)
+          </label>
+          <textarea
+            value={stdin}
+            onChange={(e) => setStdin(e.target.value)}
+            rows={2}
+            placeholder="Masukkan input program (opsional, pisahkan baris baru)..."
+            className="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-1.5 text-xs font-mono text-gray-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          />
+        </div>
+      )}
 
       {/* Editor / Output / Preview */}
       <div className="bg-gray-900">
@@ -336,6 +423,13 @@ export default function CodeEditor({
             language={language === "typescript" ? "typescript" : language}
             value={code}
             onChange={(val) => !readOnly && setCode(val || "")}
+            onMount={(editor, monaco) => {
+              if (showRunButton && !readOnly) {
+                editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+                  handleRunRef.current();
+                });
+              }
+            }}
             theme="vs-dark"
             options={{
               fontSize: 14,

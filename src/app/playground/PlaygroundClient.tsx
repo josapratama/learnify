@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Code2,
   Sparkles,
@@ -338,20 +338,38 @@ const LANG_DETAILS = [
 export default function PlaygroundClient() {
   const [selectedLang, setSelectedLang] = useState<SupportedLang>("javascript");
   const [activeTemplateIdx, setActiveTemplateIdx] = useState(0);
+  const [customSnippet, setCustomSnippet] = useState<string | null>(null);
   const [editorKey, setEditorKey] = useState(0);
   const [copied, setCopied] = useState(false);
 
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("learnify:playground-snippet");
+      if (!raw) return;
+      localStorage.removeItem("learnify:playground-snippet");
+      const parsed = JSON.parse(raw) as { language?: string; code?: string };
+      if (parsed.language && parsed.language in TEMPLATES && parsed.code) {
+        setSelectedLang(parsed.language as SupportedLang);
+        setCustomSnippet(parsed.code);
+        setEditorKey((k) => k + 1);
+      }
+    } catch {}
+  }, []);
+
   const currentTemplates = TEMPLATES[selectedLang] || [];
-  const activeCode = currentTemplates[activeTemplateIdx]?.code || "";
+  const activeCode =
+    customSnippet ?? currentTemplates[activeTemplateIdx]?.code ?? "";
 
   const handleLangChange = (lang: SupportedLang) => {
     setSelectedLang(lang);
     setActiveTemplateIdx(0);
+    setCustomSnippet(null);
     setEditorKey((k) => k + 1);
   };
 
   const handleTemplateChange = (idx: number) => {
     setActiveTemplateIdx(idx);
+    setCustomSnippet(null);
     setEditorKey((k) => k + 1);
   };
 
@@ -362,6 +380,7 @@ export default function PlaygroundClient() {
   };
 
   const handleReset = () => {
+    setCustomSnippet(null);
     setEditorKey((k) => k + 1);
   };
 

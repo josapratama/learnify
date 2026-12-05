@@ -16,7 +16,11 @@ import {
   Trophy,
   Timer,
 } from "lucide-react";
-import { computeQuizScore, formatCountdown } from "@/lib/quiz-utils";
+import {
+  computeQuizScore,
+  formatCountdown,
+  SKD_PASSING_GRADES,
+} from "@/lib/quiz-utils";
 
 interface QuizQuestion {
   id: string;
@@ -24,6 +28,7 @@ interface QuizQuestion {
   options: string[];
   correctOption: number;
   explanation: string | null;
+  optionScores?: number[];
 }
 
 interface QuizAttemptRecord {
@@ -114,6 +119,8 @@ export default function QuizPlayer({
       const result = computeQuizScore(
         quizzes.map((q) => q.correctOption),
         answersToGrade,
+        0.7,
+        quizzes.map((q) => q.optionScores),
       );
       setElapsedSeconds(totalTime - timeLeft);
       setShowResult(true);
@@ -122,6 +129,18 @@ export default function QuizPlayer({
     },
     [quizzes, totalTime, timeLeft, saveAttempt, onComplete],
   );
+
+  const askAiAboutQuestion = (quiz: QuizQuestion, chosenIdx: number | null) => {
+    const chosenText =
+      chosenIdx !== null && quiz.options[chosenIdx]
+        ? `Jawaban saya: "${quiz.options[chosenIdx]}". `
+        : "";
+    const correctText = quiz.options[quiz.correctOption] ?? "";
+    const prompt = `Bantu jelaskan soal kuis berikut:\n\nPertanyaan: ${quiz.question}\n${chosenText}Kunci jawaban: "${correctText}".\nJelaskan secara ringkas kenapa jawaban tersebut benar dan bagaimana cara cepat menjawab soal tipe ini.`;
+    window.dispatchEvent(
+      new CustomEvent("learnify:ask-ai", { detail: { prompt } }),
+    );
+  };
 
   // Countdown timer khusus Mode Simulasi CAT
   useEffect(() => {
@@ -204,6 +223,8 @@ export default function QuizPlayer({
     const result = computeQuizScore(
       quizzes.map((q) => q.correctOption),
       selectedAnswers,
+      0.7,
+      quizzes.map((q) => q.optionScores),
     );
 
     return (
@@ -234,6 +255,11 @@ export default function QuizPlayer({
               {result.correctCount} dari {result.total} Soal Benar
             </span>{" "}
             ({result.percent}%)
+            {result.weightedPoints !== undefined && (
+              <span className="ml-2 inline-flex items-center gap-1 text-xs font-bold text-purple-600 dark:text-purple-400">
+                · Poin TKP: {result.weightedPoints}/{result.maxWeightedPoints}
+              </span>
+            )}
             {mode === "cat" && (
               <span className="ml-2 inline-flex items-center gap-1 text-xs font-bold text-blue-600 dark:text-blue-400">
                 <Timer className="w-3.5 h-3.5" /> Waktu:{" "}
@@ -241,6 +267,12 @@ export default function QuizPlayer({
               </span>
             )}
           </p>
+          {mode === "cat" && (
+            <p className="text-[11px] text-gray-400 dark:text-gray-500 mb-3">
+              Referensi Passing Grade SKD CPNS: TWK {SKD_PASSING_GRADES.TWK} ·
+              TIU {SKD_PASSING_GRADES.TIU} · TKP {SKD_PASSING_GRADES.TKP}
+            </p>
+          )}
 
           {bestAttempt && (
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-bold mb-5">
@@ -362,11 +394,21 @@ export default function QuizPlayer({
                   {quiz.explanation && (
                     <div className="p-3.5 rounded-xl bg-white/80 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 text-xs text-gray-700 dark:text-gray-300 flex items-start gap-2.5">
                       <AlertCircle className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" />
-                      <div>
+                      <div className="flex-1">
                         <span className="font-bold text-gray-900 dark:text-white block mb-0.5">
                           Pembahasan:
                         </span>
                         {quiz.explanation}
+                        <div className="mt-2.5">
+                          <button
+                            type="button"
+                            onClick={() => askAiAboutQuestion(quiz, studentAnswerIdx)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300 font-bold text-[11px] hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition"
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>Tanya AI tentang soal ini</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )}
@@ -554,11 +596,21 @@ export default function QuizPlayer({
       {mode === "practice" && isAnswered && currentQuiz.explanation && (
         <div className="p-4 bg-blue-50 dark:bg-blue-900/20 rounded-xl border border-blue-100 dark:border-blue-800 flex gap-3">
           <AlertCircle className="w-5 h-5 text-blue-500 shrink-0 mt-0.5" />
-          <div className="text-sm text-gray-600 dark:text-gray-300 italic">
+          <div className="text-sm text-gray-600 dark:text-gray-300 italic flex-1">
             <span className="font-bold text-gray-800 dark:text-white not-italic block mb-1">
               Penjelasan:
             </span>
             {currentQuiz.explanation}
+            <div className="mt-3 not-italic">
+              <button
+                type="button"
+                onClick={() => askAiAboutQuestion(currentQuiz, selectedOption)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold text-xs hover:bg-indigo-700 transition"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Tanya AI tentang soal ini</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

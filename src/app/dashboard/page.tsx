@@ -16,6 +16,8 @@ import {
   Medal,
   Heart,
   Target,
+  Layers,
+  CalendarDays,
 } from "lucide-react";
 import { requireValidUser } from "@/lib/auth";
 import prisma from "@/lib/prisma";
@@ -149,6 +151,57 @@ export default async function DashboardPage() {
     return lessons.length > 0 && completedLessons.length === lessons.length;
   }).length;
 
+  // Hitung aktivitas belajar 7 hari terakhir (Progress + QuizAttempt)
+  const sevenDaysAgo = new Date();
+  sevenDaysAgo.setHours(0, 0, 0, 0);
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
+
+  const [recentProgress, recentQuizAttempts] = await Promise.all([
+    prisma.progress.findMany({
+      where: {
+        userId: user.id,
+        isCompleted: true,
+        completedAt: { gte: sevenDaysAgo },
+      },
+      select: { completedAt: true },
+    }),
+    prisma.quizAttempt.findMany({
+      where: {
+        userId: user.id,
+        createdAt: { gte: sevenDaysAgo },
+      },
+      select: { createdAt: true },
+    }),
+  ]);
+
+  const activityByDay = new Map<string, number>();
+  for (const p of recentProgress) {
+    if (!p.completedAt) continue;
+    const key = p.completedAt.toISOString().slice(0, 10);
+    activityByDay.set(key, (activityByDay.get(key) || 0) + 1);
+  }
+  for (const q of recentQuizAttempts) {
+    const key = q.createdAt.toISOString().slice(0, 10);
+    activityByDay.set(key, (activityByDay.get(key) || 0) + 1);
+  }
+
+  const dayNames = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+  const last7Days = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(sevenDaysAgo);
+    d.setDate(sevenDaysAgo.getDate() + i);
+    const key = d.toISOString().slice(0, 10);
+    return {
+      key,
+      label: dayNames[d.getDay()],
+      count: activityByDay.get(key) || 0,
+      isToday: i === 6,
+    };
+  });
+
+  const DAILY_GOAL = 2;
+  const todayCount = last7Days[6]?.count || 0;
+  const dailyGoalPct = Math.min(100, Math.round((todayCount / DAILY_GOAL) * 100));
+
   return (
     <div className="min-h-screen bg-gray-50/60 dark:bg-gray-950 flex flex-col transition-colors duration-200">
       {/* Global Navbar */}
@@ -268,6 +321,13 @@ export default async function DashboardPage() {
             <span>Review Salah</span>
           </Link>
           <Link
+            href="/flashcards"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300 text-xs font-bold shrink-0 border border-gray-200 dark:border-gray-800"
+          >
+            <Layers className="w-4 h-4 text-blue-500" />
+            <span>Flashcard</span>
+          </Link>
+          <Link
             href="/profile"
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300 text-xs font-bold shrink-0 border border-gray-200 dark:border-gray-800"
           >
@@ -318,6 +378,13 @@ export default async function DashboardPage() {
                 >
                   <Target className="w-4 h-4 shrink-0 text-red-500" />
                   <span>Bank Soal Salah</span>
+                </Link>
+                <Link
+                  href="/flashcards"
+                  className="flex items-center gap-3 px-4 py-3 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/60 rounded-2xl font-bold transition text-sm"
+                >
+                  <Layers className="w-4 h-4 shrink-0 text-blue-500" />
+                  <span>Flashcard Hafalan</span>
                 </Link>
                 <Link
                   href="/wishlist"
@@ -416,6 +483,67 @@ export default async function DashboardPage() {
 
           {/* Main Courses Content */}
           <main className="md:col-span-3">
+            {/* Target Belajar Harian & Kalender Aktivitas 7 Hari */}
+            <div className="mb-8 bg-white dark:bg-gray-900 rounded-3xl p-5 sm:p-6 border border-gray-100 dark:border-gray-800 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+              <div className="space-y-2 flex-1">
+                <div className="flex items-center gap-2">
+                  <CalendarDays className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  <span className="text-xs font-black uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    Target Belajar Harian
+                  </span>
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-xl font-black text-gray-900 dark:text-white">
+                    {todayCount}/{DAILY_GOAL} aktivitas
+                  </span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">
+                    {todayCount >= DAILY_GOAL
+                      ? "Target hari ini tercapai!"
+                      : "(selesaikan materi atau kuis hari ini)"}
+                  </span>
+                </div>
+                <div className="w-full max-w-sm bg-gray-100 dark:bg-gray-800 h-2.5 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      todayCount >= DAILY_GOAL ? "bg-emerald-500" : "bg-blue-600"
+                    }`}
+                    style={{ width: `${dailyGoalPct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 sm:gap-2.5">
+                {last7Days.map((day) => (
+                  <div
+                    key={day.key}
+                    title={`${day.key}: ${day.count} aktivitas`}
+                    className="flex flex-col items-center gap-1.5"
+                  >
+                    <div
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center text-xs font-black border transition ${
+                        day.count >= DAILY_GOAL
+                          ? "bg-emerald-500 text-white border-emerald-500 shadow-xs"
+                          : day.count > 0
+                            ? "bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 border-blue-300 dark:border-blue-800"
+                            : "bg-gray-50 dark:bg-gray-800 text-gray-400 dark:text-gray-500 border-gray-200 dark:border-gray-700"
+                      } ${day.isToday ? "ring-2 ring-blue-500 ring-offset-1 dark:ring-offset-gray-900" : ""}`}
+                    >
+                      {day.count}
+                    </div>
+                    <span
+                      className={`text-[10px] font-bold ${
+                        day.isToday
+                          ? "text-blue-600 dark:text-blue-400"
+                          : "text-gray-400 dark:text-gray-500"
+                      }`}
+                    >
+                      {day.label}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
             <div className="flex items-center justify-between mb-6">
               <div>
                 <h2 className="text-xl sm:text-2xl font-black text-gray-900 dark:text-white tracking-tight">

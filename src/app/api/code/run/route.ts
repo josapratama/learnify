@@ -78,6 +78,7 @@ function execFileSafe(
   bin: string,
   args: string[],
   timeout = 4000,
+  stdinInput?: string,
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -111,6 +112,12 @@ function execFileSafe(
         }
       },
     );
+    if (proc.stdin) {
+      if (stdinInput) {
+        proc.stdin.write(stdinInput);
+      }
+      proc.stdin.end();
+    }
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
@@ -186,7 +193,8 @@ export async function POST(req: Request) {
     );
   }
 
-  const { code, language } = await req.json();
+  const { code, language, stdin } = await req.json();
+  const stdinText = typeof stdin === "string" ? stdin : undefined;
   if (!code?.trim()) {
     return NextResponse.json(
       { error: "Kode tidak boleh kosong" },
@@ -267,8 +275,13 @@ export async function POST(req: Request) {
     const filePath = join(tmpdir(), `${id}.py`);
     try {
       await writeFile(filePath, code, "utf-8");
-      const { stdout, stderr } = await execFileSafe("python3", [filePath]).catch(
-        async () => execFileSafe("python", [filePath]),
+      const { stdout, stderr } = await execFileSafe(
+        "python3",
+        [filePath],
+        4000,
+        stdinText,
+      ).catch(async () =>
+        execFileSafe("python", [filePath], 4000, stdinText),
       );
       return NextResponse.json({
         output: stdout || stderr || "(tidak ada output)",
@@ -313,7 +326,7 @@ export async function POST(req: Request) {
           output: `❌ Compile Error (C++):\n${compile.stderr || compile.stdout}`,
         });
       }
-      const run = await execFileSafe(outPath, [], 4000);
+      const run = await execFileSafe(outPath, [], 4000, stdinText);
       return NextResponse.json({
         output: run.stdout || run.stderr || "(tidak ada output)",
       });
@@ -355,7 +368,7 @@ export async function POST(req: Request) {
           output: `❌ Compile Error (Rust):\n${compile.stderr || compile.stdout}`,
         });
       }
-      const run = await execFileSafe(outPath, [], 4000);
+      const run = await execFileSafe(outPath, [], 4000, stdinText);
       return NextResponse.json({
         output: run.stdout || run.stderr || "(tidak ada output)",
       });
@@ -389,7 +402,7 @@ export async function POST(req: Request) {
   const goPath = join(tmpdir(), `${id}.go`);
   try {
     await writeFile(goPath, code, "utf-8");
-    const run = await execFileSafe("go", ["run", goPath], 15000);
+    const run = await execFileSafe("go", ["run", goPath], 15000, stdinText);
     if (run.exitCode !== 0 && run.stderr) {
       return NextResponse.json({ output: `❌ Error (Go):\n${run.stderr}` });
     }

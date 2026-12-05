@@ -89,6 +89,23 @@ export default function AskAI({ lessonTitle, lessonContent }: AskAIProps) {
     sendMessageText(input);
   };
 
+  const sendMessageRef = useRef(sendMessageText);
+  useEffect(() => {
+    sendMessageRef.current = sendMessageText;
+  });
+
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const custom = event as CustomEvent<{ prompt?: string }>;
+      const prompt = custom.detail?.prompt?.trim();
+      if (!prompt) return;
+      setIsOpen(true);
+      sendMessageRef.current(prompt);
+    };
+    window.addEventListener("learnify:ask-ai", handler);
+    return () => window.removeEventListener("learnify:ask-ai", handler);
+  }, []);
+
   const handleResetChat = () => {
     setMessages([]);
     setInput("");

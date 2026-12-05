@@ -151,4 +151,20 @@ describe("Learnify Quiz Utils", () => {
     expect(formatCountdown(90)).toBe("01:30");
     expect(formatCountdown(605)).toBe("10:05");
   });
+
+  it("computes weighted TKP points when optionScores are provided", () => {
+    const res = computeQuizScore(
+      [0, 2],
+      [1, 2],
+      0.7,
+      [
+        [5, 4, 3, 2],
+        [2, 3, 5, 1],
+      ],
+    );
+    expect(res.weightedPoints).toBe(9);
+    expect(res.maxWeightedPoints).toBe(10);
+    expect(res.percent).toBe(90);
+    expect(res.passed).toBe(true);
+  });
 });

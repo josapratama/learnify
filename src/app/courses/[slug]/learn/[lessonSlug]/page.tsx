@@ -26,7 +26,16 @@ import ShareButton from "@/components/ShareButton";
 import CodeEditor from "@/components/CodeEditor";
 
 interface CodeEditorConfig {
-  language: "javascript" | "typescript" | "python" | "sql" | "html" | "css";
+  language:
+    | "javascript"
+    | "typescript"
+    | "python"
+    | "sql"
+    | "html"
+    | "css"
+    | "cpp"
+    | "rust"
+    | "go";
   initialCode?: string;
 }
 
@@ -43,18 +52,32 @@ function resolveLessonCodeEditor(
   const lessonTitle = lesson.title.toLowerCase();
   const bodyText = lesson.bodyText || "";
 
-  // 2. DAFTAR BAHASA YANG DIDUKUNG OLEH CODE RUNNER DI BROWSER KITA
-  // Hanya kursus yang secara eksplisit mengajarkan bahasa berikut yang didukung:
-  let supportedLang: "javascript" | "python" | "sql" | "html" | null = null;
+  // 2. DAFTAR BAHASA YANG DIDUKUNG OLEH CODE RUNNER KITA
+  let supportedLang:
+    | "javascript"
+    | "typescript"
+    | "python"
+    | "sql"
+    | "html"
+    | "cpp"
+    | "rust"
+    | "go"
+    | null = null;
 
   if (courseSlug.includes("python") || courseTitle.includes("python")) {
     supportedLang = "python";
-  } else if (courseSlug.includes("javascript") || courseTitle.includes("javascript")) {
-    supportedLang = "javascript";
   } else if (courseSlug.includes("typescript") || courseTitle.includes("typescript")) {
+    supportedLang = "typescript";
+  } else if (courseSlug.includes("javascript") || courseTitle.includes("javascript")) {
     supportedLang = "javascript";
   } else if (courseSlug.includes("sql") || courseTitle.includes("sql")) {
     supportedLang = "sql";
+  } else if (courseSlug.includes("cpp") || courseTitle.includes("c++")) {
+    supportedLang = "cpp";
+  } else if (courseSlug.includes("rust") || courseTitle.includes("rust")) {
+    supportedLang = "rust";
+  } else if (courseSlug.includes("golang") || /\bgo\b/i.test(courseTitle)) {
+    supportedLang = "go";
   } else if (
     (courseSlug.includes("html") || courseTitle.includes("html") || courseSlug.includes("css") || courseTitle.includes("css")) &&
     !courseSlug.includes("php") &&
@@ -63,7 +86,7 @@ function resolveLessonCodeEditor(
     supportedLang = "html";
   }
 
-  // Jika BUKAN kursus dengan bahasa runner di atas (misal: Laravel, PHP, Git, Docker, Linux, C++, Cybersecurity, IoT):
+  // Jika BUKAN kursus dengan bahasa runner di atas (misal: Laravel, PHP, Git, Docker, Linux, Cybersecurity, IoT):
   // JANGAN PERNAH TAMPILKAN CODE EDITOR!
   if (!supportedLang) {
     return null;
@@ -119,9 +142,9 @@ function resolveLessonCodeEditor(
   // 5. AMBIL KODE LATIHAN YANG BENAR (BUKAN DIAGRAM ATAU COMMAND TERMINAL)
   let initialCode: string | undefined = undefined;
 
-  // Cari blok kode yang secara spesifik memiliki tag bahasa yang didukung (```python, ```javascript, ```js, ```sql)
+  // Cari blok kode yang secara spesifik memiliki tag bahasa yang didukung
   const explicitCodeRegex = new RegExp(
-    `\`\`\`(?:${supportedLang}|js|py)\\n([\\s\\S]*?)\`\`\``,
+    `\`\`\`(?:${supportedLang}|js|ts|py|c\\+\\+|rs|golang)\\n([\\s\\S]*?)\`\`\``,
     "i"
   );
   const match = bodyText.match(explicitCodeRegex);
@@ -129,7 +152,7 @@ function resolveLessonCodeEditor(
   if (match && match[1] && match[1].trim().length > 10) {
     const snippet = match[1].trim();
     // Validasi bahwa snippet adalah kode pemrograman valid (bukan sekadar diagram ASCII atau teks narasi)
-    const looksLikeRealCode = /(?:def\s|print\(|const\s|let\s|var\s|function\s|console\.log|SELECT\s|CREATE\s|<[a-z]+>)/i.test(
+    const looksLikeRealCode = /(?:def\s|print\(|const\s|let\s|var\s|function\s|interface\s|console\.log|SELECT\s|CREATE\s|#include|int\s+main|fn\s+main|package\s+main|<[a-z]+>)/i.test(
       snippet
     );
     if (looksLikeRealCode) {
