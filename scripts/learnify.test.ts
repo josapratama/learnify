@@ -12,6 +12,7 @@ import {
 import { shuffle, shuffleOptions } from "../src/lib/shuffle";
 import { nextReview, isDue } from "../src/lib/srs";
 import { scoreTryout, tryoutTotalPoints } from "../src/lib/tryout";
+import { parseQuizImport } from "../src/lib/quiz-import";
 
 describe("Learnify Sandboxed Code Runner", () => {
   it("executes JavaScript safely and captures console.log", () => {
@@ -224,5 +225,29 @@ describe("Shuffle, SRS, and Tryout Scoring", () => {
     expect(score.tkpPoints).toBe(4);
     expect(score.tkpMaxPoints).toBe(5);
     expect(tryoutTotalPoints(score)).toBe(9);
+  });
+
+  it("parses JSON and CSV bulk quiz imports accurately", () => {
+    const fromJson = parseQuizImport(
+      JSON.stringify([
+        {
+          question: "Apa ibu kota Indonesia?",
+          options: ["Bandung", "Jakarta", "Surabaya", "Medan"],
+          correctOption: 1,
+          optionScores: [1, 5, 2, 3],
+          explanation: "Jakarta.",
+        },
+      ]),
+    );
+    expect(fromJson.length).toBe(1);
+    expect(fromJson[0].correctOption).toBe(1);
+    expect(fromJson[0].optionScores).toEqual([1, 5, 2, 3]);
+
+    const fromCsv = parseQuizImport(
+      `question,optionA,optionB,optionC,optionD,correctOption,explanation,optionScores\n"2+2=?",3,4,5,6,B,Empat,1|5|2|1`,
+    );
+    expect(fromCsv.length).toBe(1);
+    expect(fromCsv[0].correctOption).toBe(1);
+    expect(fromCsv[0].optionScores).toEqual([1, 5, 2, 1]);
   });
 });

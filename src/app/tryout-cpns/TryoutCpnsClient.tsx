@@ -579,10 +579,41 @@ function RankAndHistory({
         </p>
       </div>
 
-      <div className="bg-white dark:bg-gray-900 rounded-3xl border border-gray-100 dark:border-gray-800 p-6 shadow-xs">
-        <h3 className="text-sm font-black text-gray-900 dark:text-white mb-3">
-          Riwayat Tryout Kamu
+      <div className="bg-white dark:bg-gray-900 rounded-3xl border border-gray-100 dark:border-gray-800 p-6 shadow-xs space-y-4">
+        <h3 className="text-sm font-black text-gray-900 dark:text-white">
+          Riwayat &amp; Tren Skor Tryout Kamu
         </h3>
+        {history.length >= 2 && (() => {
+          const chartItems = [...history.slice(0, 8)].reverse();
+          const maxPts = Math.max(1, ...chartItems.map((c) => c.totalPoints));
+          return (
+            <div className="p-3.5 rounded-2xl bg-gray-50 dark:bg-gray-800/50 border border-gray-100 dark:border-gray-800">
+              <p className="text-[11px] font-bold text-gray-500 dark:text-gray-400 mb-2">
+                Tren Poin ({chartItems.length} percobaan terakhir)
+              </p>
+              <div className="flex items-end gap-2 h-24 pt-2">
+                {chartItems.map((item, idx) => {
+                  const pct = Math.max(12, Math.round((item.totalPoints / maxPts) * 100));
+                  return (
+                    <div
+                      key={item.id}
+                      title={`Percobaan #${idx + 1}: ${item.totalPoints} poin`}
+                      className="flex-1 flex flex-col items-center justify-end h-full gap-1"
+                    >
+                      <span className="text-[10px] font-mono font-bold text-blue-600 dark:text-blue-400">
+                        {item.totalPoints}
+                      </span>
+                      <div
+                        className="w-full max-w-[28px] rounded-t-lg bg-linear-to-t from-blue-600 to-indigo-400 transition-all"
+                        style={{ height: `${pct}%` }}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
         {history.length === 0 ? (
           <p className="text-xs text-gray-400 italic">
             Belum ada riwayat. Selesaikan tryout setelah masuk untuk menyimpan

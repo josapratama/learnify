@@ -265,6 +265,32 @@ export async function POST(req: Request) {
     }
   }
 
+  // Jika CODE_RUNNER_URL dikonfigurasi, delegasikan ke container sandbox terpisah
+  const runnerUrl = process.env.CODE_RUNNER_URL;
+  if (runnerUrl) {
+    try {
+      const runnerRes = await fetch(`${runnerUrl.replace(/\/$/, "")}/run`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(process.env.CODE_RUNNER_SECRET
+            ? { "x-runner-secret": process.env.CODE_RUNNER_SECRET }
+            : {}),
+        },
+        body: JSON.stringify({ code, language, stdin: stdinText }),
+        signal: AbortSignal.timeout(65000),
+      });
+      const data = await runnerRes.json();
+      return NextResponse.json({
+        output: data.output || data.error || "(tidak ada output)",
+      });
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "Sandbox runner tidak merespons";
+      return NextResponse.json({ output: `❌ ${message}` });
+    }
+  }
+
   if (language === "sql") {
     try {
       const { stdout, stderr, exitCode } = await execFileSafe(

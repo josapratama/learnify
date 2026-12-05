@@ -14,7 +14,9 @@ import {
   AlertCircle,
   CheckCircle2,
   Sparkles,
+  Upload,
 } from "lucide-react";
+import { parseQuizImport } from "@/lib/quiz-import";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -246,6 +248,33 @@ export default function QuizEditor({
   // New question form state
   const [showNewForm, setShowNewForm] = useState(false);
   const [newDraft, setNewDraft] = useState<QuizDraft>(makeEmptyDraft());
+  const [showImport, setShowImport] = useState(false);
+  const [importText, setImportText] = useState("");
+  const [importing, setImporting] = useState(false);
+
+  const handleBulkImport = async () => {
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const items = parseQuizImport(importText);
+      setImporting(true);
+      const res = await fetch("/api/instructor/quizzes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lessonId, items }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Gagal mengimpor soal");
+      setSuccessMsg(`${data.importedCount ?? items.length} soal berhasil diimpor!`);
+      setImportText("");
+      setShowImport(false);
+      await fetchQuizzes();
+    } catch (e: any) {
+      setError(e.message || "Format impor tidak valid");
+    } finally {
+      setImporting(false);
+    }
+  };
 
   // Pending delete confirmation
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
@@ -460,6 +489,17 @@ export default function QuizEditor({
             {generatingAi ? "Membuat Kuis..." : "✨ Generate Kuis AI"}
           </button>
 
+          <button
+            type="button"
+            onClick={() => {
+              setShowImport((s) => !s);
+              setError(null);
+            }}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-xs font-black rounded-xl hover:bg-gray-200 dark:hover:bg-gray-700 transition"
+          >
+            <Upload className="w-3.5 h-3.5" /> Impor JSON/CSV
+          </button>
+
           {!showNewForm && (
             <button
               type="button"
@@ -489,6 +529,56 @@ export default function QuizEditor({
         <div className="flex items-center gap-3 px-4 py-3 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 rounded-xl border border-red-100 dark:border-red-900/40 text-sm font-bold">
           <AlertCircle className="w-4 h-4 shrink-0" />
           {error}
+        </div>
+      )}
+
+      {/* Bulk JSON/CSV Importer */}
+      {showImport && (
+        <div className="p-4 rounded-2xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-black text-gray-800 dark:text-gray-200">
+              Impor Soal Massal (JSON Array atau CSV)
+            </p>
+            <label className="text-xs font-bold text-blue-600 dark:text-blue-400 cursor-pointer hover:underline">
+              Pilih File (.json / .csv)
+              <input
+                type="file"
+                accept=".json,.csv,.txt"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (file) setImportText(await file.text());
+                }}
+              />
+            </label>
+          </div>
+          <p className="text-[11px] text-gray-500 dark:text-gray-400">
+            CSV: <code>question,opsiA,opsiB,opsiC,opsiD,jawaban(0-3/A-D),pembahasan,bobot(mis. 2|5|3|4)</code>
+          </p>
+          <textarea
+            rows={5}
+            value={importText}
+            onChange={(e) => setImportText(e.target.value)}
+            placeholder='Tempel JSON [{"question":"...","options":["A","B","C","D"],"correctOption":0}] atau baris CSV di sini...'
+            className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 text-xs font-mono"
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowImport(false)}
+              className="px-3.5 py-2 rounded-xl text-xs font-bold text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={importing || !importText.trim()}
+              onClick={handleBulkImport}
+              className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-50"
+            >
+              {importing ? "Mengimpor..." : "Impor Sekarang"}
+            </button>
+          </div>
         </div>
       )}
 

@@ -33,24 +33,19 @@ export async function GET(req: Request) {
   return NextResponse.json(quizzes);
 }
 
-// POST — buat quiz baru
+// POST — buat quiz baru (mendukung 1 soal atau bulk import `items`)
 export async function POST(req: Request) {
   const user = await requireValidUser();
   if (!user || (user.role !== "instructor" && user.role !== "admin")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { lessonId, question, options, correctOption, explanation } =
-    await req.json();
+  const body = await req.json();
+  const { lessonId, question, options, correctOption, optionScores, explanation, items } =
+    body;
 
-  if (
-    !lessonId ||
-    !question ||
-    !Array.isArray(options) ||
-    options.length < 2 ||
-    correctOption === undefined
-  ) {
-    return NextResponse.json({ error: "Data tidak lengkap" }, { status: 400 });
+  if (!lessonId) {
+    return NextResponse.json({ error: "lessonId wajib diisi" }, { status: 400 });
   }
 
   // Verifikasi ownership
@@ -59,12 +54,70 @@ export async function POST(req: Request) {
     include: { section: { include: { course: true } } },
   });
 
-  if (!lesson || lesson.section.course.instructorId !== user.id) {
+  if (
+    !lesson ||
+    (lesson.section.course.instructorId !== user.id && user.role !== "admin")
+  ) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
+  // Bulk import mode
+  if (Array.isArray(items)) {
+    if (items.length === 0 || items.length > 200) {
+      return NextResponse.json(
+        { error: "Jumlah soal impor harus antara 1 sampai 200" },
+        { status: 400 },
+      );
+    }
+    const validData = items.map((it: any) => ({
+      lessonId,
+      question: String(it.question || "").trim(),
+      options: Array.isArray(it.options)
+        ? it.options.map((o: unknown) => String(o).trim()).filter(Boolean)
+        : [],
+      correctOption: Number(it.correctOption ?? 0),
+      optionScores: Array.isArray(it.optionScores)
+        ? it.optionScores.map((n: unknown) => Number(n) || 0)
+        : [],
+      explanation: it.explanation ? String(it.explanation).trim() : null,
+    }));
+
+    for (const row of validData) {
+      if (
+        !row.question ||
+        row.options.length < 2 ||
+        row.correctOption < 0 ||
+        row.correctOption >= row.options.length
+      ) {
+        return NextResponse.json(
+          { error: "Ada soal impor yang tidak valid" },
+          { status: 400 },
+        );
+      }
+    }
+
+    const created = await prisma.quiz.createMany({ data: validData });
+    return NextResponse.json({ importedCount: created.count });
+  }
+
+  if (
+    !question ||
+    !Array.isArray(options) ||
+    options.length < 2 ||
+    correctOption === undefined
+  ) {
+    return NextResponse.json({ error: "Data tidak lengkap" }, { status: 400 });
+  }
+
   const quiz = await prisma.quiz.create({
-    data: { lessonId, question, options, correctOption, explanation },
+    data: {
+      lessonId,
+      question,
+      options,
+      correctOption,
+      optionScores: Array.isArray(optionScores) ? optionScores : [],
+      explanation,
+    },
   });
 
   return NextResponse.json(quiz);
