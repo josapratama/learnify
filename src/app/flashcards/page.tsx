@@ -4,31 +4,63 @@ import { requireValidUser } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import FlashcardClient from "./FlashcardClient";
+import FlashcardClient, { type FlashcardCard } from "./FlashcardClient";
+import { BUILTIN_FLASHCARDS } from "@/lib/flashcard-decks";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Flashcard Hafalan Cepat | Learnify",
   description:
-    "Latih hafalan pasal UUD 1945, Pancasila, rumus TIU CPNS, Linux, SQL, dan Git dengan metode Spaced Repetition.",
+    "Latih hafalan pasal UUD 1945, Pancasila, rumus TIU CPNS, Linux, SQL, dan Git dengan jadwal Spaced Repetition.",
 };
 
 export default async function FlashcardsPage() {
   const user = await requireValidUser();
-  const dbUser = user
-    ? await prisma.user.findUnique({
-        where: { id: user.id },
-        select: {
-          id: true,
-          email: true,
-          fullName: true,
-          role: true,
-          streak: true,
-          avatarUrl: true,
-        },
-      })
-    : null;
+
+  const [dbUser, dbCards] = await Promise.all([
+    user
+      ? prisma.user.findUnique({
+          where: { id: user.id },
+          select: {
+            id: true,
+            email: true,
+            fullName: true,
+            role: true,
+            streak: true,
+            avatarUrl: true,
+          },
+        })
+      : null,
+    prisma.flashcard.findMany({
+      where: user
+        ? { OR: [{ isPublic: true }, { createdById: user.id }] }
+        : { isPublic: true },
+      orderBy: { createdAt: "asc" },
+    }),
+  ]);
+
+  const cards: FlashcardCard[] = [
+    ...BUILTIN_FLASHCARDS.map((c) => ({
+      id: c.id,
+      deck: c.deck,
+      front: c.front,
+      back: c.back,
+      hint: c.hint,
+      canDelete: false,
+    })),
+    ...dbCards.map((c) => ({
+      id: c.id,
+      deck: c.deck,
+      front: c.front,
+      back: c.back,
+      hint: c.hint ?? undefined,
+      canDelete: Boolean(user) && (c.createdById === user?.id || user?.role === "admin"),
+    })),
+  ];
+
+  const canCreatePublic =
+    user?.role === "instructor" || user?.role === "admin";
 
   return (
     <div className="min-h-screen bg-gray-50/50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 flex flex-col">
@@ -48,11 +80,18 @@ export default async function FlashcardsPage() {
             <span>Flashcard & Spaced Repetition</span>
           </h1>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            Hafalan cepat pasal UUD 1945, rumus TIU CPNS, serta perintah Linux, SQL, dan Git. Kartu yang ditandai &ldquo;Ulangi Lagi&rdquo; otomatis masuk antrian ulang.
+            Kartu yang kamu tandai &ldquo;Sudah Paham&rdquo; akan muncul lagi
+            setelah 1, 3, 7, 14, lalu 30 hari. &ldquo;Ulangi Lagi&rdquo;
+            mengembalikan kartu ke awal. Kartu juga bisa dibuat dari soal kuis
+            yang salah di Bank Soal Salah.
           </p>
         </div>
 
-        <FlashcardClient />
+        <FlashcardClient
+          cards={cards}
+          isLoggedIn={Boolean(user)}
+          canCreatePublic={canCreatePublic}
+        />
       </main>
 
       <Footer />

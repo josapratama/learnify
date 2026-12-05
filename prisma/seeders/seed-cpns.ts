@@ -12,6 +12,7 @@ export interface CpnsQuizInput {
   question: string;
   options: string[];
   correctOption: number;
+  optionScores?: number[];
   explanation: string;
 }
 
@@ -735,6 +736,7 @@ Pada evaluasi ini Anda akan menghadapi skenario situasi kerja ASN yang menguji a
                 "Memintanya menunggu sampai seluruh antrean lain selesai baru dilayani",
               ],
               correctOption: 1,
+              optionScores: [2, 5, 3, 4],
               explanation:
                 "Pilihan B menggabungkan empati pelayanan publik, solusi nyata bagi kelompok rentan/lansia, serta tetap mematuhi SOP dan ketertiban antrean.",
             },
@@ -748,6 +750,7 @@ Pada evaluasi ini Anda akan menghadapi skenario situasi kerja ASN yang menguji a
                 "Melaporkan rekan yang lambat ke atasan agar diberi sanksi",
               ],
               correctOption: 1,
+              optionScores: [3, 5, 2, 1],
               explanation:
                 "Adaptif terhadap teknologi sekaligus kolaboratif membantu rekan kerja merupakan perilaku bernilai 5 pada aspek TIK dan Jejaring Kerja.",
             },
@@ -761,6 +764,7 @@ Pada evaluasi ini Anda akan menghadapi skenario situasi kerja ASN yang menguji a
                 "Menunda laporan kantor hingga besok",
               ],
               correctOption: 1,
+              optionScores: [1, 5, 2, 3],
               explanation:
                 "Menjaga komitmen tugas profesional kantor sambil tetap memberi solusi empatik tanpa meninggalkan tanggung jawab adalah sikap Skor 5.",
             },
@@ -774,6 +778,7 @@ Pada evaluasi ini Anda akan menghadapi skenario situasi kerja ASN yang menguji a
                 "Langsung keluar dari grup tanpa sepatah kata pun",
               ],
               correctOption: 2,
+              optionScores: [2, 1, 5, 3],
               explanation:
                 "Ketegasan menolak paham intoleran/radikal secara elegan dan sesuai prosedur kode etik ASN menunjukkan skor tertinggi pada aspek Anti-Radikalisme.",
             },
@@ -843,6 +848,7 @@ export async function seedCpns(prisma: PrismaClient, instructor: User) {
               question: q.question,
               options: q.options,
               correctOption: q.correctOption,
+              optionScores: q.optionScores ?? [],
               explanation: q.explanation,
               lessonId: targetId,
             })),

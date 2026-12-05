@@ -13,6 +13,48 @@ export const SKD_PASSING_GRADES = {
   TKP: 166,
 } as const;
 
+/** Skor maksimum resmi SKD: TWK 30 soal x5, TIU 35 soal x5, TKP 45 soal x5. */
+export const SKD_MAX_POINTS = {
+  TWK: 150,
+  TIU: 175,
+  TKP: 225,
+} as const;
+
+export type SkdSubtest = keyof typeof SKD_PASSING_GRADES;
+
+export interface SkdProjection {
+  earnedPoints: number;
+  maxPoints: number;
+  /** Proyeksi skor jika persentase yang sama dicapai pada paket resmi 110 soal */
+  projectedPoints: number;
+  passingGrade: number;
+  passed: boolean;
+}
+
+/**
+ * Memproyeksikan poin hasil tryout (yang jumlah soalnya lebih sedikit dari paket resmi)
+ * ke skala SKD resmi, lalu membandingkannya dengan Passing Grade.
+ * TWK/TIU: poin = jumlah benar x 5. TKP: jumlah bobot 1-5 per soal.
+ */
+export function projectSkdScore(
+  subtest: SkdSubtest,
+  earnedPoints: number,
+  maxPoints: number,
+): SkdProjection {
+  const projectedPoints =
+    maxPoints > 0
+      ? Math.round((earnedPoints / maxPoints) * SKD_MAX_POINTS[subtest])
+      : 0;
+  const passingGrade = SKD_PASSING_GRADES[subtest];
+  return {
+    earnedPoints,
+    maxPoints,
+    projectedPoints,
+    passingGrade,
+    passed: projectedPoints >= passingGrade,
+  };
+}
+
 export function computeQuizScore(
   correctOptions: number[],
   userAnswers: (number | null)[],

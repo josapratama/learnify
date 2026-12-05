@@ -4,7 +4,14 @@ import { calculateUserXp } from "../src/app/api/leaderboard/route";
 import { signJWT, verifyJWT } from "../src/lib/jwt";
 import { ENRICHMENTS } from "../prisma/seeders/seed-enrichments";
 import { CPNS_COURSES } from "../prisma/seeders/seed-cpns";
-import { computeQuizScore, formatCountdown } from "../src/lib/quiz-utils";
+import {
+  computeQuizScore,
+  formatCountdown,
+  projectSkdScore,
+} from "../src/lib/quiz-utils";
+import { shuffle, shuffleOptions } from "../src/lib/shuffle";
+import { nextReview, isDue } from "../src/lib/srs";
+import { scoreTryout, tryoutTotalPoints } from "../src/lib/tryout";
 
 describe("Learnify Sandboxed Code Runner", () => {
   it("executes JavaScript safely and captures console.log", () => {
@@ -166,5 +173,56 @@ describe("Learnify Quiz Utils", () => {
     expect(res.maxWeightedPoints).toBe(10);
     expect(res.percent).toBe(90);
     expect(res.passed).toBe(true);
+  });
+
+  it("projects SKD subtest score against official passing grades", () => {
+    const passTwk = projectSkdScore("TWK", 20, 25);
+    expect(passTwk.projectedPoints).toBe(120);
+    expect(passTwk.passed).toBe(true);
+
+    const failTiu = projectSkdScore("TIU", 5, 25);
+    expect(failTiu.projectedPoints).toBe(35);
+    expect(failTiu.passed).toBe(false);
+  });
+});
+
+describe("Shuffle, SRS, and Tryout Scoring", () => {
+  it("shuffles arrays and options while preserving correctOption and optionScores", () => {
+    const arr = shuffle([1, 2, 3, 4, 5]);
+    expect(arr.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5]);
+
+    const res = shuffleOptions(["A", "B", "C", "D"], 1, [2, 5, 3, 4]);
+    expect(res.options.length).toBe(4);
+    expect(res.options[res.correctOption]).toBe("B");
+    expect(res.optionScores[res.correctOption]).toBe(5);
+    expect(res.optionMap[res.correctOption]).toBe(1);
+  });
+
+  it("computes Leitner SRS box intervals and due checks", () => {
+    const now = new Date("2026-01-01T00:00:00Z");
+    const r1 = nextReview(0, true, now);
+    expect(r1.box).toBe(1);
+    expect(r1.dueAt.toISOString()).toBe("2026-01-02T00:00:00.000Z");
+    expect(isDue(r1.dueAt, now)).toBe(false);
+
+    const rFail = nextReview(4, false, now);
+    expect(rFail.box).toBe(1);
+    expect(isDue(rFail.dueAt, now)).toBe(true);
+  });
+
+  it("scores mixed TWK, TIU, and weighted TKP tryout questions", () => {
+    const score = scoreTryout(
+      [
+        { id: "q1", subtest: "TWK", correctOption: 0, optionScores: [] },
+        { id: "q2", subtest: "TIU", correctOption: 2, optionScores: [] },
+        { id: "q3", subtest: "TKP", correctOption: 1, optionScores: [2, 5, 3, 4] },
+      ],
+      { q1: 0, q2: 1, q3: 3 },
+    );
+    expect(score.twkCorrect).toBe(1);
+    expect(score.tiuCorrect).toBe(0);
+    expect(score.tkpPoints).toBe(4);
+    expect(score.tkpMaxPoints).toBe(5);
+    expect(tryoutTotalPoints(score)).toBe(9);
   });
 });

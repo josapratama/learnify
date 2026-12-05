@@ -154,6 +154,15 @@ export default async function LearningPathDetailPage({
               <p className="text-[11px] text-gray-400 dark:text-gray-500">
                 {enrolledCoursesCount} kursus telah Anda daftarkan dalam kurikulum ini.
               </p>
+              {totalCourses > 0 && fullyCompletedCoursesCount === totalCourses && (
+                <Link
+                  href={`/learning-paths/${path.slug}/certificate`}
+                  className="inline-flex items-center gap-2 mt-4 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition"
+                >
+                  <Award className="w-4 h-4" />
+                  Lihat Sertifikat Jalur Belajar
+                </Link>
+              )}
             </div>
           )}
         </div>

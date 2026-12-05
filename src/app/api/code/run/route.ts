@@ -7,20 +7,10 @@ import { join } from "path";
 import { randomBytes } from "crypto";
 import vm from "vm";
 import ts from "typescript";
+import { consumeCodeRunQuota, checkCodeRunRate } from "@/lib/code-run-limit";
 
-const rateLimit = new Map<string, { count: number; resetAt: number }>();
-
-export function checkCodeRunRate(key: string): boolean {
-  const now = Date.now();
-  const entry = rateLimit.get(key);
-  if (!entry || now > entry.resetAt) {
-    rateLimit.set(key, { count: 1, resetAt: now + 60_000 });
-    return true;
-  }
-  if (entry.count >= 10) return false;
-  entry.count++;
-  return true;
-}
+// Tetap diekspor dari sini agar kompatibel dengan test yang sudah ada
+export { checkCodeRunRate };
 
 /**
  * Executes JavaScript/TypeScript inside an isolated node:vm sandbox
@@ -74,13 +64,56 @@ export function runSandboxedJs(code: string, isTypeScript = false): string {
   return logs.join("\n") || "(tidak ada output)";
 }
 
-function execFileSafe(
+// Batasi proses kompilasi/eksekusi yang berjalan bersamaan (server kecil, mis. Raspberry Pi).
+const MAX_CONCURRENT_PROCS = 2;
+const MAX_QUEUED_PROCS = 8;
+let activeProcs = 0;
+const procQueue: Array<() => void> = [];
+
+function acquireProcSlot(): Promise<void> {
+  if (activeProcs < MAX_CONCURRENT_PROCS) {
+    activeProcs++;
+    return Promise.resolve();
+  }
+  if (procQueue.length >= MAX_QUEUED_PROCS) {
+    return Promise.reject(
+      new Error("Server sedang sibuk menjalankan kode, coba lagi sebentar lagi"),
+    );
+  }
+  return new Promise((resolve) => procQueue.push(resolve));
+}
+
+function releaseProcSlot() {
+  const next = procQueue.shift();
+  if (next) next();
+  else activeProcs--;
+}
+
+/**
+ * Menjalankan program milik pengguna dengan batas sumber daya (waktu CPU, ukuran file,
+ * jumlah file descriptor, memori virtual) lewat `ulimit` sebelum `exec`.
+ * Catatan: ini mitigasi, bukan isolasi penuh (jaringan/filesystem tidak diisolasi).
+ */
+function execLimited(
+  bin: string,
+  args: string[],
+  timeout = 4000,
+  stdinInput?: string,
+) {
+  const script =
+    'ulimit -t 10 -f 4096 -n 64 -v 786432 2>/dev/null; exec "$@"';
+  return execFileSafe("sh", ["-c", script, "sh", bin, ...args], timeout, stdinInput);
+}
+
+async function execFileSafe(
   bin: string,
   args: string[],
   timeout = 4000,
   stdinInput?: string,
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-  return new Promise((resolve, reject) => {
+  await acquireProcSlot();
+  return new Promise<{ stdout: string; stderr: string; exitCode: number }>(
+    (resolve, reject) => {
     let settled = false;
     const proc = execFile(
       bin,
@@ -113,6 +146,8 @@ function execFileSafe(
       },
     );
     if (proc.stdin) {
+      // Cegah crash (EPIPE) jika program selesai sebelum membaca seluruh stdin
+      proc.stdin.on("error", () => {});
       if (stdinInput) {
         proc.stdin.write(stdinInput);
       }
@@ -121,11 +156,12 @@ function execFileSafe(
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
-        proc.kill();
+        proc.kill("SIGKILL");
         reject(new Error("Timeout: kode berjalan terlalu lama"));
       }
     }, timeout + 500);
-  });
+  },
+  ).finally(releaseProcSlot);
 }
 
 const SQLITE_RUNNER_PY = `
@@ -186,7 +222,7 @@ export async function POST(req: Request) {
     );
   }
 
-  if (!checkCodeRunRate(user.id)) {
+  if (!(await consumeCodeRunQuota(user.id))) {
     return NextResponse.json(
       { error: "Rate limit: maksimal 10 run per menit" },
       { status: 429 },
@@ -275,13 +311,13 @@ export async function POST(req: Request) {
     const filePath = join(tmpdir(), `${id}.py`);
     try {
       await writeFile(filePath, code, "utf-8");
-      const { stdout, stderr } = await execFileSafe(
+      const { stdout, stderr } = await execLimited(
         "python3",
         [filePath],
         4000,
         stdinText,
       ).catch(async () =>
-        execFileSafe("python", [filePath], 4000, stdinText),
+        execLimited("python", [filePath], 4000, stdinText),
       );
       return NextResponse.json({
         output: stdout || stderr || "(tidak ada output)",
@@ -326,7 +362,7 @@ export async function POST(req: Request) {
           output: `❌ Compile Error (C++):\n${compile.stderr || compile.stdout}`,
         });
       }
-      const run = await execFileSafe(outPath, [], 4000, stdinText);
+      const run = await execLimited(outPath, [], 4000, stdinText);
       return NextResponse.json({
         output: run.stdout || run.stderr || "(tidak ada output)",
       });
@@ -368,7 +404,7 @@ export async function POST(req: Request) {
           output: `❌ Compile Error (Rust):\n${compile.stderr || compile.stdout}`,
         });
       }
-      const run = await execFileSafe(outPath, [], 4000, stdinText);
+      const run = await execLimited(outPath, [], 4000, stdinText);
       return NextResponse.json({
         output: run.stdout || run.stderr || "(tidak ada output)",
       });
@@ -400,12 +436,20 @@ export async function POST(req: Request) {
 
   const id = randomBytes(8).toString("hex");
   const goPath = join(tmpdir(), `${id}.go`);
+  const goBinPath = join(tmpdir(), `${id}.gobin`);
   try {
     await writeFile(goPath, code, "utf-8");
-    const run = await execFileSafe("go", ["run", goPath], 15000, stdinText);
-    if (run.exitCode !== 0 && run.stderr) {
-      return NextResponse.json({ output: `❌ Error (Go):\n${run.stderr}` });
+    const build = await execFileSafe(
+      "go",
+      ["build", "-o", goBinPath, goPath],
+      60000,
+    );
+    if (build.exitCode !== 0) {
+      return NextResponse.json({
+        output: `❌ Compile Error (Go):\n${build.stderr || build.stdout}`,
+      });
     }
+    const run = await execLimited(goBinPath, [], 4000, stdinText);
     return NextResponse.json({
       output: run.stdout || run.stderr || "(tidak ada output)",
     });
@@ -415,5 +459,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ output: `❌ ${message}` });
   } finally {
     unlink(goPath).catch(() => {});
+    unlink(goBinPath).catch(() => {});
   }
 }

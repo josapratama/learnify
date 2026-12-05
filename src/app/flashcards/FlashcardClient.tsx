@@ -4,213 +4,201 @@ import { useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
   Layers,
+  Plus,
   RotateCcw,
   RefreshCw,
   Sparkles,
+  Trash2,
 } from "lucide-react";
+import { isDue, nextReview, MAX_BOX } from "@/lib/srs";
 
-export interface FlashcardItem {
+export interface FlashcardCard {
   id: string;
   deck: string;
   front: string;
   back: string;
   hint?: string;
+  canDelete?: boolean;
 }
 
-const FLASHCARD_DECKS: FlashcardItem[] = [
-  // CPNS TWK
-  {
-    id: "twk-1",
-    deck: "CPNS TWK — UUD & Pancasila",
-    front: "Pasal berapa dalam UUD 1945 yang mengatur tentang Hak & Kewajiban Bela Negara?",
-    back: "Pasal 27 ayat (3) UUD 1945: 'Setiap warga negara berhak dan wajib ikut serta dalam upaya pembelaan negara.'",
-    hint: "Bab X tentang Warga Negara dan Penduduk",
-  },
-  {
-    id: "twk-2",
-    deck: "CPNS TWK — UUD & Pancasila",
-    front: "Apa perbedaan kedudukan Pancasila sebagai Dasar Negara vs Pandangan Hidup Bangsa?",
-    back: "Dasar Negara = sumber dari segala sumber hukum & penyelenggaraan negara (yuridis-konstitusional). Pandangan Hidup = pedoman sikap & perilaku sehari-hari masyarakat.",
-  },
-  {
-    id: "twk-3",
-    deck: "CPNS TWK — UUD & Pancasila",
-    front: "Sebutkan isi Pasal 30 ayat (1) UUD 1945 tentang Pertahanan & Keamanan!",
-    back: "Tiap-tiap warga negara berhak dan wajib ikut serta dalam usaha pertahanan dan keamanan negara (Sishankamrata: TNI & Polri kekuatan utama, rakyat kekuatan pendukung).",
-  },
-  {
-    id: "twk-4",
-    deck: "CPNS TWK — UUD & Pancasila",
-    front: "Kapan Sumpah Pemuda diikrarkan dan apa 3 inti ikrarnya?",
-    back: "28 Oktober 1928 (Kongres Pemuda II): Satu tanah air Indonesia, satu bangsa Indonesia, dan menjunjung bahasa persatuan bahasa Indonesia.",
-  },
-  // CPNS TIU
-  {
-    id: "tiu-1",
-    deck: "CPNS TIU — Verbal & Rumus Cepat",
-    front: "Sinonim & Antonim dari kata 'EPILOG' adalah...",
-    back: "Sinonim: Penutup / Bagian akhir. Antonim: Prolog (Pembuka).",
-  },
-  {
-    id: "tiu-2",
-    deck: "CPNS TIU — Verbal & Rumus Cepat",
-    front: "Rumus cepat waktu bertemu (berlawanan arah) untuk jarak S dengan kecepatan v1 dan v2?",
-    back: "t_bertemu = S / (v1 + v2). Jika menyusul (searah): t_menyusul = selisih jarak / (v_cepat - v_lambat).",
-  },
-  {
-    id: "tiu-3",
-    deck: "CPNS TIU — Verbal & Rumus Cepat",
-    front: "Negasi dari pernyataan kuantor 'Semua ASN wajib berintegritas' adalah...",
-    back: "'Ada / Beberapa ASN yang tidak berintegritas' (ingkaran 'Semua P' adalah 'Ada yang bukan P').",
-  },
-  // IT & Coding
-  {
-    id: "it-1",
-    deck: "IT — Linux, SQL & Git",
-    front: "Perintah Git untuk membatalkan commit terakhir secara aman di branch publik tanpa menulis ulang riwayat?",
-    back: "git revert <commit-hash> (membuat commit baru yang membalikkan perubahan, bukan git reset --hard).",
-  },
-  {
-    id: "it-2",
-    deck: "IT — Linux, SQL & Git",
-    front: "Perbedaan WHERE dan HAVING dalam query SQL?",
-    back: "WHERE memfilter baris sebelum GROUP BY; HAVING memfilter kelompok (group) setelah GROUP BY / fungsi agregat (COUNT, SUM, AVG).",
-  },
-  {
-    id: "it-3",
-    deck: "IT — Linux, SQL & Git",
-    front: "Arti izin file Linux `chmod 755 script.sh`?",
-    back: "Owner: rwx (7 = baca+tulis+eksekusi), Group: r-x (5 = baca+eksekusi), Others: r-x (5 = baca+eksekusi).",
-  },
-];
+interface ReviewInfo {
+  box: number;
+  dueAt: string;
+}
 
-const STORAGE_KEY = "learnify:flashcards-mastered";
+const DUE_DECK = "Jatuh Tempo Hari Ini";
+const ALL_DECK = "Semua Deck";
 
-export default function FlashcardClient() {
-  const decks = useMemo(
-    () => ["Semua Deck", ...Array.from(new Set(FLASHCARD_DECKS.map((c) => c.deck)))],
-    [],
-  );
-  const [selectedDeck, setSelectedDeck] = useState("Semua Deck");
-  const [queue, setQueue] = useState<FlashcardItem[]>(FLASHCARD_DECKS);
+export default function FlashcardClient({
+  cards: initialCards,
+  isLoggedIn,
+  canCreatePublic,
+}: {
+  cards: FlashcardCard[];
+  isLoggedIn: boolean;
+  canCreatePublic: boolean;
+}) {
+  const [cards, setCards] = useState(initialCards);
+  const [reviews, setReviews] = useState<Record<string, ReviewInfo>>({});
+  const [loaded, setLoaded] = useState(!isLoggedIn);
+  const [selectedDeck, setSelectedDeck] = useState(DUE_DECK);
+  const [queue, setQueue] = useState<FlashcardCard[]>([]);
   const [flipped, setFlipped] = useState(false);
-  const [masteredIds, setMasteredIds] = useState<string[]>([]);
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState({ deck: "", front: "", back: "", hint: "" });
+  const [formError, setFormError] = useState("");
 
+  // Muat jadwal review dari server
   useEffect(() => {
-    let localIds: string[] = [];
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          localIds = parsed;
-          setMasteredIds(parsed);
-        }
-      }
-    } catch {}
-
+    if (!isLoggedIn) return;
     fetch("/api/flashcards/progress")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data && Array.isArray(data.masteredIds)) {
-          const merged = Array.from(new Set([...localIds, ...data.masteredIds]));
-          setMasteredIds(merged);
-          try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-          } catch {}
+        if (data && Array.isArray(data.reviews)) {
+          const map: Record<string, ReviewInfo> = {};
+          for (const r of data.reviews) {
+            map[r.cardId] = { box: r.box, dueAt: r.dueAt };
+          }
+          setReviews(map);
         }
       })
-      .catch(() => {});
-  }, []);
+      .catch(() => {})
+      .finally(() => setLoaded(true));
+  }, [isLoggedIn]);
 
-  const persistMastered = (next: string[]) => {
-    setMasteredIds(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {}
-    fetch("/api/flashcards/progress", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ masteredIds: next }),
-    }).catch(() => {});
+  const deckNames = useMemo(
+    () => [DUE_DECK, ALL_DECK, ...Array.from(new Set(cards.map((c) => c.deck)))],
+    [cards],
+  );
+
+  const isStudyable = (c: FlashcardCard) => {
+    const r = reviews[c.id];
+    return !r || isDue(r.dueAt);
+  };
+  const isDueReview = (c: FlashcardCard) => {
+    const r = reviews[c.id];
+    return Boolean(r) && isDue(r.dueAt);
   };
 
-  const handleSelectDeck = (deck: string) => {
-    setSelectedDeck(deck);
-    const filtered =
-      deck === "Semua Deck"
-        ? FLASHCARD_DECKS
-        : FLASHCARD_DECKS.filter((c) => c.deck === deck);
-    setQueue(filtered);
+  const buildQueue = (deck: string) => {
+    if (deck === DUE_DECK) return cards.filter(isDueReview);
+    if (deck === ALL_DECK) return cards.filter(isStudyable);
+    return cards.filter((c) => c.deck === deck && isStudyable(c));
+  };
+
+  // Bangun ulang antrian saat deck berganti atau data selesai dimuat
+  useEffect(() => {
+    if (!loaded) return;
+    setQueue(buildQueue(selectedDeck));
     setFlipped(false);
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDeck, loaded]);
 
   const currentCard = queue[0] ?? null;
+  const dueCount = cards.filter(isDueReview).length;
+  const masteredCount = cards.filter((c) => (reviews[c.id]?.box ?? 0) >= 4).length;
 
-  const handleKnown = () => {
+  const grade = (known: boolean) => {
     if (!currentCard) return;
-    if (!masteredIds.includes(currentCard.id)) {
-      persistMastered([...masteredIds, currentCard.id]);
-    }
-    setQueue((prev) => prev.slice(1));
-    setFlipped(false);
-  };
-
-  const handleRepeat = () => {
-    if (!currentCard) return;
-    if (masteredIds.includes(currentCard.id)) {
-      persistMastered(masteredIds.filter((id) => id !== currentCard.id));
+    const prevBox = reviews[currentCard.id]?.box ?? 0;
+    const { box, dueAt } = nextReview(prevBox, known);
+    setReviews((prev) => ({
+      ...prev,
+      [currentCard.id]: { box, dueAt: dueAt.toISOString() },
+    }));
+    if (isLoggedIn) {
+      fetch("/api/flashcards/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cardId: currentCard.id, known }),
+      }).catch(() => {});
     }
     setQueue((prev) => {
       const [first, ...rest] = prev;
-      return [...rest, first];
+      // "Ulangi" -> kartu kembali ke akhir antrian sesi ini
+      return known ? rest : [...rest, first];
     });
     setFlipped(false);
   };
 
-  const handleResetSession = () => {
-    handleSelectDeck(selectedDeck);
+  const handleResetProgress = async () => {
+    setReviews({});
+    if (isLoggedIn) {
+      await fetch("/api/flashcards/progress", { method: "DELETE" }).catch(() => {});
+    }
+    setQueue(
+      selectedDeck === DUE_DECK
+        ? []
+        : cards.filter((c) => selectedDeck === ALL_DECK || c.deck === selectedDeck),
+    );
+    setFlipped(false);
   };
 
-  const handleResetProgress = () => {
-    persistMastered([]);
-    handleSelectDeck(selectedDeck);
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError("");
+    const res = await fetch("/api/flashcards", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(form),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      setFormError(data?.error || "Gagal menyimpan kartu");
+      return;
+    }
+    setCards((prev) => [...prev, { ...data, canDelete: true }]);
+    setForm({ deck: form.deck, front: "", back: "", hint: "" });
   };
 
-  const masteredInDeck = FLASHCARD_DECKS.filter(
-    (c) =>
-      (selectedDeck === "Semua Deck" || c.deck === selectedDeck) &&
-      masteredIds.includes(c.id),
-  ).length;
-  const totalInDeck =
-    selectedDeck === "Semua Deck"
-      ? FLASHCARD_DECKS.length
-      : FLASHCARD_DECKS.filter((c) => c.deck === selectedDeck).length;
+  const handleDelete = async (card: FlashcardCard) => {
+    if (!window.confirm("Hapus kartu ini?")) return;
+    const res = await fetch(`/api/flashcards?id=${encodeURIComponent(card.id)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      setCards((prev) => prev.filter((c) => c.id !== card.id));
+      setQueue((prev) => prev.filter((c) => c.id !== card.id));
+      setFlipped(false);
+    }
+  };
+
+  const deckStat = (deck: string) => {
+    const list =
+      deck === DUE_DECK
+        ? cards.filter(isDueReview)
+        : deck === ALL_DECK
+          ? cards
+          : cards.filter((c) => c.deck === deck);
+    return list.length;
+  };
 
   return (
     <div className="space-y-6">
-      {/* Deck Filter */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-gray-900 p-4 rounded-2xl border border-gray-100 dark:border-gray-800">
         <div className="flex flex-wrap gap-2">
-          {decks.map((deck) => (
+          {deckNames.map((deck) => (
             <button
               key={deck}
               type="button"
-              onClick={() => handleSelectDeck(deck)}
+              onClick={() => setSelectedDeck(deck)}
               className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
                 selectedDeck === deck
                   ? "bg-blue-600 text-white shadow-sm"
                   : "bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700"
               }`}
             >
-              {deck}
+              {deck} ({deckStat(deck)})
             </button>
           ))}
         </div>
 
         <div className="flex items-center gap-3">
+          <span className="text-xs font-bold text-amber-600 dark:text-amber-400">
+            Jatuh tempo: {dueCount}
+          </span>
           <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
-            Dikuasai: {masteredInDeck}/{totalInDeck}
+            Dikuasai: {masteredCount}/{cards.length}
           </span>
           <button
             type="button"
@@ -222,15 +210,38 @@ export default function FlashcardClient() {
         </div>
       </div>
 
-      {/* Active Flashcard */}
-      {currentCard ? (
+      {!isLoggedIn && (
+        <p className="text-xs text-amber-600 dark:text-amber-400 px-1">
+          Kamu belum masuk, jadwal ulang hanya berlaku selama halaman ini terbuka.
+          Masuk agar jadwal tersimpan.
+        </p>
+      )}
+
+      {!loaded ? (
+        <p className="text-sm text-gray-400 text-center py-10">Memuat jadwal...</p>
+      ) : currentCard ? (
         <div className="space-y-5">
           <div className="flex items-center justify-between text-xs font-bold text-gray-500 dark:text-gray-400 px-1">
             <span className="inline-flex items-center gap-1.5">
               <Layers className="w-4 h-4 text-blue-500" />
               {currentCard.deck}
+              <span className="ml-1 px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-[10px]">
+                Box {reviews[currentCard.id]?.box ?? 0}/{MAX_BOX}
+              </span>
             </span>
-            <span>Sisa antrian sesi: {queue.length} kartu</span>
+            <span className="inline-flex items-center gap-3">
+              <span>Sisa antrian sesi: {queue.length} kartu</span>
+              {currentCard.canDelete && (
+                <button
+                  type="button"
+                  onClick={() => handleDelete(currentCard)}
+                  className="inline-flex items-center gap-1 text-red-500 hover:text-red-600"
+                  title="Hapus kartu ini"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </span>
           </div>
 
           <button
@@ -248,7 +259,7 @@ export default function FlashcardClient() {
               {flipped ? "Jawaban / Konsep" : "Pertanyaan (Klik untuk balik)"}
             </span>
 
-            <p className="text-lg sm:text-xl font-bold text-gray-900 dark:text-white leading-relaxed max-w-2xl">
+            <p className="text-lg sm:text-xl font-bold text-gray-900 dark:text-white leading-relaxed max-w-2xl whitespace-pre-line">
               {flipped ? currentCard.back : currentCard.front}
             </p>
 
@@ -262,7 +273,7 @@ export default function FlashcardClient() {
           <div className="flex flex-wrap items-center justify-center gap-4">
             <button
               type="button"
-              onClick={handleRepeat}
+              onClick={() => grade(false)}
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 font-bold text-sm hover:bg-amber-200 dark:hover:bg-amber-900/50 transition"
             >
               <RefreshCw className="w-4 h-4" />
@@ -270,7 +281,7 @@ export default function FlashcardClient() {
             </button>
             <button
               type="button"
-              onClick={handleKnown}
+              onClick={() => grade(true)}
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 text-white font-bold text-sm hover:bg-emerald-700 transition shadow-sm"
             >
               <CheckCircle2 className="w-4 h-4" />
@@ -284,19 +295,79 @@ export default function FlashcardClient() {
             <Sparkles className="w-8 h-8" />
           </div>
           <h2 className="text-xl font-black text-gray-900 dark:text-white">
-            Semua Kartu di Deck Ini Selesai!
+            {selectedDeck === DUE_DECK
+              ? "Tidak ada kartu yang jatuh tempo"
+              : "Semua kartu di deck ini sudah dipelajari!"}
           </h2>
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            Total dikuasai: {masteredInDeck}/{totalInDeck} kartu.
+            Kartu yang sudah dipelajari akan muncul lagi sesuai jadwal ulang.
+            {selectedDeck === DUE_DECK &&
+              " Pilih “Semua Deck” untuk mempelajari kartu baru."}
           </p>
           <button
             type="button"
-            onClick={handleResetSession}
+            onClick={() => {
+              setSelectedDeck(selectedDeck === DUE_DECK ? ALL_DECK : selectedDeck);
+              setQueue(buildQueue(selectedDeck === DUE_DECK ? ALL_DECK : selectedDeck));
+            }}
             className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 text-white font-bold text-sm hover:bg-blue-700 transition"
           >
             <RotateCcw className="w-4 h-4" />
-            <span>Ulangi Sesi Deck Ini</span>
+            <span>Muat Ulang Antrian</span>
           </button>
+        </div>
+      )}
+
+      {canCreatePublic && (
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-800 p-5">
+          <button
+            type="button"
+            onClick={() => setShowForm((s) => !s)}
+            className="inline-flex items-center gap-2 text-sm font-bold text-blue-600 dark:text-blue-400"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Tambah Kartu Publik (Instruktur)</span>
+          </button>
+          {showForm && (
+            <form onSubmit={handleCreate} className="mt-4 space-y-3">
+              <input
+                value={form.deck}
+                onChange={(e) => setForm({ ...form, deck: e.target.value })}
+                placeholder="Nama deck, mis. CPNS TWK — Sejarah"
+                required
+                className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-transparent text-sm"
+              />
+              <textarea
+                value={form.front}
+                onChange={(e) => setForm({ ...form, front: e.target.value })}
+                placeholder="Pertanyaan (sisi depan)"
+                required
+                rows={2}
+                className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-transparent text-sm"
+              />
+              <textarea
+                value={form.back}
+                onChange={(e) => setForm({ ...form, back: e.target.value })}
+                placeholder="Jawaban (sisi belakang)"
+                required
+                rows={3}
+                className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-transparent text-sm"
+              />
+              <input
+                value={form.hint}
+                onChange={(e) => setForm({ ...form, hint: e.target.value })}
+                placeholder="Petunjuk (opsional)"
+                className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-transparent text-sm"
+              />
+              {formError && <p className="text-xs text-red-500">{formError}</p>}
+              <button
+                type="submit"
+                className="px-5 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold hover:bg-blue-700 transition"
+              >
+                Simpan Kartu
+              </button>
+            </form>
+          )}
         </div>
       )}
     </div>

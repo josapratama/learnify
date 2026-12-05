@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
+import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 
 export const metadata: Metadata = {
   title: "Learnify - Platform Belajar Online Modern",
@@ -33,6 +34,7 @@ export default function RootLayout({
         className="min-h-screen font-sans antialiased"
       >
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+          <ServiceWorkerRegister />
           {children}
           <Script
             src="https://app.sandbox.midtrans.com/snap/snap.js"

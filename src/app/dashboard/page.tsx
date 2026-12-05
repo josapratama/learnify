@@ -202,6 +202,11 @@ export default async function DashboardPage() {
   const todayCount = last7Days[6]?.count || 0;
   const dailyGoalPct = Math.min(100, Math.round((todayCount / DAILY_GOAL) * 100));
 
+  // Kartu flashcard yang jadwal ulangnya sudah jatuh tempo
+  const dueFlashcards = await prisma.flashcardReview.count({
+    where: { userId: user.id, dueAt: { lte: new Date() } },
+  });
+
   return (
     <div className="min-h-screen bg-gray-50/60 dark:bg-gray-950 flex flex-col transition-colors duration-200">
       {/* Global Navbar */}
@@ -510,6 +515,15 @@ export default async function DashboardPage() {
                     style={{ width: `${dailyGoalPct}%` }}
                   />
                 </div>
+                {dueFlashcards > 0 && (
+                  <Link
+                    href="/flashcards"
+                    className="inline-flex items-center gap-1.5 mt-1 text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline"
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    {dueFlashcards} kartu flashcard jatuh tempo — ulangi sekarang
+                  </Link>
+                )}
               </div>
 
               <div className="flex items-center gap-2 sm:gap-2.5">

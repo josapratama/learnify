@@ -28,6 +28,7 @@ import {
 import ThemeToggle from "@/components/ThemeToggle";
 import NotificationBell from "@/components/NotificationBell";
 import LiveSearch from "@/components/LiveSearch";
+import { clearUserCache } from "@/components/ServiceWorkerRegister";
 
 export interface NavbarUser {
   id: string;
@@ -70,6 +71,7 @@ export default function Navbar({ user, showSearch = true }: NavbarProps) {
   const handleLogout = async () => {
     setLoggingOut(true);
     try {
+      clearUserCache();
       await fetch("/api/auth/logout", { method: "POST" });
       window.location.href = "/login";
     } catch {

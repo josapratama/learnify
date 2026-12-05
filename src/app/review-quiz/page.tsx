@@ -8,6 +8,9 @@ import Footer from "@/components/Footer";
 import WrongQuizReviewClient, {
   WrongQuizItem,
 } from "./WrongQuizReviewClient";
+import WeakLessonsPanel, {
+  type WeakLessonRecommendation,
+} from "./WeakLessonsPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +49,11 @@ export default async function ReviewQuizPage() {
                 course: {
                   select: { title: true, slug: true },
                 },
+                lessons: {
+                  where: { contentType: { not: "quiz" } },
+                  orderBy: { orderIndex: "asc" },
+                  select: { title: true, slug: true },
+                },
               },
             },
           },
@@ -56,6 +64,7 @@ export default async function ReviewQuizPage() {
 
   const seenLessons = new Set<string>();
   const wrongItems: WrongQuizItem[] = [];
+  const recommendationMap = new Map<string, WeakLessonRecommendation>();
 
   for (const attempt of attempts) {
     if (seenLessons.has(attempt.lessonId)) continue;
@@ -68,6 +77,18 @@ export default async function ReviewQuizPage() {
     attempt.lesson.quizzes.forEach((quiz, idx) => {
       const userAns = typeof answers[idx] === "number" ? answers[idx] : -1;
       if (userAns !== quiz.correctOption) {
+        const rec = recommendationMap.get(attempt.lessonId) ?? {
+          courseTitle: attempt.lesson.section.course.title,
+          courseSlug: attempt.lesson.section.course.slug,
+          quizLessonTitle: attempt.lesson.title,
+          quizLessonSlug: attempt.lesson.slug,
+          wrongCount: 0,
+          totalCount: attempt.lesson.quizzes.length,
+          materials: attempt.lesson.section.lessons,
+        };
+        rec.wrongCount++;
+        recommendationMap.set(attempt.lessonId, rec);
+
         wrongItems.push({
           id: quiz.id,
           question: quiz.question,
@@ -83,6 +104,14 @@ export default async function ReviewQuizPage() {
       }
     });
   }
+
+  const recommendations = [...recommendationMap.values()]
+    .sort(
+      (a, b) =>
+        b.wrongCount / b.totalCount - a.wrongCount / a.totalCount ||
+        b.wrongCount - a.wrongCount,
+    )
+    .slice(0, 4);
 
   return (
     <div className="min-h-screen bg-gray-50/50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 flex flex-col">
@@ -107,6 +136,8 @@ export default async function ReviewQuizPage() {
             </p>
           </div>
         </div>
+
+        <WeakLessonsPanel recommendations={recommendations} />
 
         <WrongQuizReviewClient items={wrongItems} />
       </main>

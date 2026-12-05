@@ -6,6 +6,7 @@ import {
   AlertCircle,
   BookOpen,
   CheckCircle2,
+  Layers,
   RotateCcw,
   Sparkles,
   XCircle,
@@ -31,6 +32,27 @@ export default function WrongQuizReviewClient({
 }) {
   const [selectedMap, setSelectedMap] = useState<Record<string, number>>({});
   const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>({});
+  const [cardState, setCardState] = useState<
+    Record<string, "saving" | "saved" | string>
+  >({});
+
+  const makeFlashcard = async (quizId: string) => {
+    setCardState((p) => ({ ...p, [quizId]: "saving" }));
+    try {
+      const res = await fetch("/api/flashcards", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ quizId }),
+      });
+      const data = await res.json().catch(() => null);
+      setCardState((p) => ({
+        ...p,
+        [quizId]: res.ok ? "saved" : data?.error || "Gagal membuat kartu",
+      }));
+    } catch {
+      setCardState((p) => ({ ...p, [quizId]: "Gagal membuat kartu" }));
+    }
+  };
 
   if (items.length === 0) {
     return (
@@ -178,29 +200,51 @@ export default function WrongQuizReviewClient({
               </div>
             )}
 
-            <div className="flex justify-end">
-              {!isChecked ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[11px] font-semibold">
+                {cardState[item.id] === "saved" ? (
+                  <span className="text-emerald-600">
+                    Kartu dibuat. Cari di deck &ldquo;Dari Soal Salah Saya&rdquo;.
+                  </span>
+                ) : cardState[item.id] && cardState[item.id] !== "saving" ? (
+                  <span className="text-red-500">{cardState[item.id]}</span>
+                ) : null}
+              </div>
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  disabled={chosen === undefined}
-                  onClick={() =>
-                    setCheckedMap((prev) => ({ ...prev, [item.id]: true }))
+                  disabled={
+                    cardState[item.id] === "saving" || cardState[item.id] === "saved"
                   }
-                  className="px-5 py-2 rounded-xl bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-xs font-bold disabled:opacity-40 transition"
+                  onClick={() => makeFlashcard(item.id)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold hover:bg-blue-100 dark:hover:bg-blue-900/50 disabled:opacity-50 transition"
                 >
-                  Cek Jawaban
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Jadikan Flashcard</span>
                 </button>
-              ) : (
-                <span
-                  className={`text-xs font-bold px-3 py-1.5 rounded-lg ${
-                    isNowCorrect
-                      ? "bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300"
-                      : "bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300"
-                  }`}
-                >
-                  {isNowCorrect ? "Sudah Benar!" : "Masih Salah, pelajari pembahasannya"}
-                </span>
-              )}
+                {!isChecked ? (
+                  <button
+                    type="button"
+                    disabled={chosen === undefined}
+                    onClick={() =>
+                      setCheckedMap((prev) => ({ ...prev, [item.id]: true }))
+                    }
+                    className="px-5 py-2 rounded-xl bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-xs font-bold disabled:opacity-40 transition"
+                  >
+                    Cek Jawaban
+                  </button>
+                ) : (
+                  <span
+                    className={`text-xs font-bold px-3 py-1.5 rounded-lg ${
+                      isNowCorrect
+                        ? "bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300"
+                        : "bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300"
+                    }`}
+                  >
+                    {isNowCorrect ? "Sudah Benar!" : "Masih Salah, pelajari pembahasannya"}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         );

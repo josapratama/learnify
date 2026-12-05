@@ -21,6 +21,7 @@ import {
   formatCountdown,
   SKD_PASSING_GRADES,
 } from "@/lib/quiz-utils";
+import { shuffle, shuffleOptions } from "@/lib/shuffle";
 
 interface QuizQuestion {
   id: string;
@@ -29,6 +30,27 @@ interface QuizQuestion {
   correctOption: number;
   explanation: string | null;
   optionScores?: number[];
+}
+
+interface ShuffledQuizQuestion extends QuizQuestion {
+  origIdx: number;
+  optionMap: number[];
+}
+
+function buildShuffled(quizzes: QuizQuestion[]): ShuffledQuizQuestion[] {
+  return shuffle(
+    quizzes.map((q, origIdx) => {
+      const sh = shuffleOptions(q.options, q.correctOption, q.optionScores ?? []);
+      return {
+        ...q,
+        options: sh.options,
+        correctOption: sh.correctOption,
+        optionScores: sh.optionScores.length > 0 ? sh.optionScores : undefined,
+        origIdx,
+        optionMap: sh.optionMap,
+      };
+    }),
+  );
 }
 
 interface QuizAttemptRecord {
@@ -52,6 +74,13 @@ export default function QuizPlayer({
   lessonId,
   onComplete,
 }: QuizPlayerProps) {
+  const [activeQuizzes, setActiveQuizzes] = useState<ShuffledQuizQuestion[]>(() =>
+    quizzes.map((q, origIdx) => ({
+      ...q,
+      origIdx,
+      optionMap: q.options.map((_, i) => i),
+    })),
+  );
   const [mode, setMode] = useState<QuizMode>("practice");
   const [currentIdx, setCurrentIdx] = useState(0);
   const [selectedAnswers, setSelectedAnswers] = useState<(number | null)[]>(
@@ -72,6 +101,11 @@ export default function QuizPlayer({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   const totalTime = Math.max(60, quizzes.length * CAT_SECONDS_PER_QUESTION);
+
+  // Acak soal dan opsi di client saat mount (aman dari hydration mismatch SSR)
+  useEffect(() => {
+    setActiveQuizzes(buildShuffled(quizzes));
+  }, [quizzes]);
 
   // Fetch riwayat QuizAttempt saat mount
   useEffect(() => {
@@ -117,17 +151,26 @@ export default function QuizPlayer({
   const finishQuiz = useCallback(
     (answersToGrade: (number | null)[]) => {
       const result = computeQuizScore(
-        quizzes.map((q) => q.correctOption),
+        activeQuizzes.map((q) => q.correctOption),
         answersToGrade,
         0.7,
-        quizzes.map((q) => q.optionScores),
+        activeQuizzes.map((q) => q.optionScores),
       );
+      // Petakan jawaban kembali ke indeks soal & opsi asli di DB
+      const origAnswers: (number | null)[] = quizzes.map(() => null);
+      activeQuizzes.forEach((q, idx) => {
+        const shownAns = answersToGrade[idx];
+        origAnswers[q.origIdx] =
+          shownAns === null || shownAns === undefined
+            ? null
+            : q.optionMap[shownAns];
+      });
       setElapsedSeconds(totalTime - timeLeft);
       setShowResult(true);
-      saveAttempt(result.correctCount, answersToGrade);
+      saveAttempt(result.correctCount, origAnswers);
       onComplete?.();
     },
-    [quizzes, totalTime, timeLeft, saveAttempt, onComplete],
+    [activeQuizzes, quizzes, totalTime, timeLeft, saveAttempt, onComplete],
   );
 
   const askAiAboutQuestion = (quiz: QuizQuestion, chosenIdx: number | null) => {
@@ -157,6 +200,7 @@ export default function QuizPlayer({
 
   const resetState = (nextMode: QuizMode) => {
     setMode(nextMode);
+    setActiveQuizzes(buildShuffled(quizzes));
     setCurrentIdx(0);
     setSelectedAnswers(quizzes.map(() => null));
     setCheckedQuestions(quizzes.map(() => false));
@@ -180,7 +224,7 @@ export default function QuizPlayer({
     );
   }
 
-  const currentQuiz = quizzes[currentIdx];
+  const currentQuiz = activeQuizzes[currentIdx];
   const selectedOption = selectedAnswers[currentIdx];
   const isAnswered = checkedQuestions[currentIdx];
   const answeredCount = selectedAnswers.filter((a) => a !== null).length;
@@ -221,10 +265,10 @@ export default function QuizPlayer({
 
   if (showResult) {
     const result = computeQuizScore(
-      quizzes.map((q) => q.correctOption),
+      activeQuizzes.map((q) => q.correctOption),
       selectedAnswers,
       0.7,
-      quizzes.map((q) => q.optionScores),
+      activeQuizzes.map((q) => q.optionScores),
     );
 
     return (
@@ -316,7 +360,7 @@ export default function QuizPlayer({
               <span>Rincian Evaluasi Jawaban</span>
             </h3>
 
-            {quizzes.map((quiz, qIdx) => {
+            {activeQuizzes.map((quiz, qIdx) => {
               const studentAnswerIdx = selectedAnswers[qIdx];
               const isCorrect = studentAnswerIdx === quiz.correctOption;
 
@@ -476,7 +520,7 @@ export default function QuizPlayer({
       {/* Question Number Grid */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          {quizzes.map((q, idx) => {
+          {activeQuizzes.map((q, idx) => {
             const isCurrent = idx === currentIdx;
             const isFlagged = flaggedQuestions[idx];
             const isFilled = selectedAnswers[idx] !== null;

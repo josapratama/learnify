@@ -36,6 +36,10 @@ model User {
   lastLearnDate     DateTime?
   quizAttempts      QuizAttempt[]
   flashcardMastered String[]         @default([])
+  tryoutAttempts    TryoutAttempt[]
+  flashcardReviews  FlashcardReview[]
+  flashcards        Flashcard[]
+  codeRuns          CodeRun[]
 }
 
 model Course {
@@ -105,6 +109,7 @@ model Quiz {
   question      String
   options       String[] // Array of options
   correctOption Int      // Index of correct option
+  optionScores  Int[]    @default([]) // Bobot poin per opsi (khusus TKP, skala 1-5); kosong = benar/salah biasa
   explanation   String?
   lessonId      String
   lesson        Lesson   @relation(fields: [lessonId], references: [id])
@@ -272,6 +277,68 @@ model Referral {
   createdAt  DateTime @default(now())
   referrer   User     @relation("ReferrerUser", fields: [referrerId], references: [id])
   referred   User     @relation("ReferredUser", fields: [referredId], references: [id])
+}
+
+// Hasil Tryout SKD CPNS (skor dihitung server dari jawaban peserta)
+model TryoutAttempt {
+  id              String   @id @default(uuid())
+  userId          String
+  twkCorrect      Int      @default(0)
+  twkTotal        Int      @default(0)
+  tiuCorrect      Int      @default(0)
+  tiuTotal        Int      @default(0)
+  tkpPoints       Int      @default(0)
+  tkpMaxPoints    Int      @default(0)
+  tkpTotal        Int      @default(0)
+  totalCorrect    Int      @default(0)
+  totalQuestions  Int      @default(0)
+  durationSeconds Int      @default(0)
+  createdAt       DateTime @default(now())
+  user            User     @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
+}
+
+// Kartu flashcard buatan instruktur (publik) atau pengguna (privat, mis. dari soal salah)
+model Flashcard {
+  id           String   @id @default(uuid())
+  deck         String
+  front        String
+  back         String
+  hint         String?
+  isPublic     Boolean  @default(false)
+  sourceQuizId String?
+  createdById  String
+  createdAt    DateTime @default(now())
+  createdBy    User     @relation(fields: [createdById], references: [id])
+
+  @@unique([createdById, sourceQuizId])
+  @@index([isPublic])
+}
+
+// Jadwal spaced repetition (sistem Leitner) per pengguna per kartu.
+// cardId bisa berupa id kartu bawaan (mis. "twk-1") atau id Flashcard di database.
+model FlashcardReview {
+  id             String   @id @default(uuid())
+  userId         String
+  cardId         String
+  box            Int      @default(1)
+  dueAt          DateTime @default(now())
+  lastReviewedAt DateTime @default(now())
+  user           User     @relation(fields: [userId], references: [id])
+
+  @@unique([userId, cardId])
+  @@index([userId, dueAt])
+}
+
+// Log eksekusi kode untuk rate limit yang persisten (bertahan saat container restart)
+model CodeRun {
+  id        String   @id @default(uuid())
+  userId    String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
 }
 
 // Fitur 12: Share tracking
