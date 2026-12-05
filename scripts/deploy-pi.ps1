@@ -33,7 +33,7 @@ rm -f /tmp/learnify-src.tar.gz && \
 docker build --network=host -t $ImageName /tmp/learnify-build && \
 docker inspect $ContainerName --format '{{range .Config.Env}}{{println .}}{{end}}' > /tmp/learnify.env && \
 docker rm -f $ContainerName || true && \
-docker run -d --name $ContainerName --restart unless-stopped --network minivps-network --env-file /tmp/learnify.env -p ${HostPort}:3000 $ImageName && \
+docker run -d --name $ContainerName --restart unless-stopped --network minivps-network --add-host=host.docker.internal:host-gateway --env-file /tmp/learnify.env -p ${HostPort}:3000 $ImageName && \
 rm -rf /tmp/learnify-build /tmp/learnify.env
 "@
 ssh -o BatchMode=yes $PiHost $RemoteCmd
