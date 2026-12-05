@@ -15,13 +15,14 @@ export default function LoginPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const code = params.get("code");
     const ssoToken = params.get("sso_token") || params.get("authhub_token");
-    if (!ssoToken) return;
+    if (!code && !ssoToken) return;
     setLoading(true);
     fetch("/api/auth/sso", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ssoToken }),
+      body: JSON.stringify(code ? { code } : { ssoToken }),
     })
       .then(async (res) => {
         if (!res.ok) {
@@ -209,9 +210,11 @@ export default function LoginPage() {
                   onClick={() => {
                     const authHub =
                       process.env.NEXT_PUBLIC_AUTH_HUB_URL ||
-                      "https://auth-hub.josapratama.com";
-                    const redirect = encodeURIComponent(window.location.href);
-                    window.location.href = `${authHub}/login?redirect=${redirect}`;
+                      "https://auth.josapratama.com";
+                    const redirectUri = encodeURIComponent(
+                      `${window.location.origin}/login`,
+                    );
+                    window.location.href = `${authHub}/oauth/authorize?client_slug=learnify&redirect_uri=${redirectUri}&response_type=code&state=sso`;
                   }}
                   className="w-full inline-flex justify-center items-center gap-2 py-2.5 px-4 border border-indigo-500/30 rounded-xl shadow-sm bg-indigo-600/10 text-sm font-semibold text-indigo-600 dark:text-indigo-300 hover:bg-indigo-600/20 transition"
                 >

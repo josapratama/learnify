@@ -5,42 +5,75 @@ import bcrypt from "bcryptjs";
 import { randomBytes } from "crypto";
 
 const AUTH_HUB_URL =
-  process.env.AUTH_HUB_URL || "https://auth-hub.josapratama.com";
+  process.env.AUTH_HUB_URL || "https://auth.josapratama.com";
+const AUTH_CLIENT_ID =
+  process.env.AUTH_HUB_CLIENT_ID || "ah_client_learnify_2026";
+const AUTH_CLIENT_SECRET =
+  process.env.AUTH_HUB_CLIENT_SECRET || "ah_secret_learnify_9a8b7c6d5e4f3a2b1c0d";
 
 export async function POST(req: Request) {
   try {
-    const { ssoToken } = (await req.json()) as { ssoToken?: string };
-    if (!ssoToken) {
+    const { ssoToken, code } = (await req.json()) as {
+      ssoToken?: string;
+      code?: string;
+    };
+    if (!ssoToken && !code) {
       return NextResponse.json(
-        { message: "Token AuthHub SSO tidak ditemukan." },
+        { message: "Kode atau token AuthHub SSO tidak ditemukan." },
         { status: 400 },
       );
     }
 
-    const res = await fetch(`${AUTH_HUB_URL}/api/auth/me`, {
-      headers: { Authorization: `Bearer ${ssoToken}` },
-    });
+    let profile: any = null;
 
-    if (!res.ok) {
-      return NextResponse.json(
-        { message: "Token AuthHub tidak valid atau kedaluwarsa." },
-        { status: 401 },
-      );
+    if (code) {
+      const tokenRes = await fetch(`${AUTH_HUB_URL}/api/v1/auth/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code,
+          clientId: AUTH_CLIENT_ID,
+          clientSecret: AUTH_CLIENT_SECRET,
+          grantType: "authorization_code",
+        }),
+      });
+      if (!tokenRes.ok) {
+        return NextResponse.json(
+          { message: "Pertukaran kode AuthHub gagal atau sudah kedaluwarsa." },
+          { status: 401 },
+        );
+      }
+      profile = await tokenRes.json();
+    } else if (ssoToken) {
+      const verifyRes = await fetch(`${AUTH_HUB_URL}/api/v1/auth/verify`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ssoToken}`,
+        },
+        body: JSON.stringify({ token: ssoToken }),
+      });
+      if (!verifyRes.ok) {
+        return NextResponse.json(
+          { message: "Token AuthHub tidak valid atau kedaluwarsa." },
+          { status: 401 },
+        );
+      }
+      profile = await verifyRes.json();
     }
 
-    const profile = (await res.json()) as any;
     const email = (
-      profile.user?.email ||
-      profile.email ||
-      `${profile.user?.username || profile.username || "sso_user"}@authhub.local`
+      profile?.user?.email ||
+      profile?.email ||
+      `${profile?.user?.username || profile?.username || "sso_user"}@authhub.local`
     )
       .trim()
       .toLowerCase();
     const fullName =
-      profile.user?.name ||
-      profile.name ||
-      profile.user?.username ||
-      profile.username ||
+      profile?.user?.name ||
+      profile?.name ||
+      profile?.user?.username ||
+      profile?.username ||
       "Pengguna Learnify";
 
     let user = await prisma.user.findUnique({ where: { email } });
