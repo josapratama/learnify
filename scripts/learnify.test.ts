@@ -3,6 +3,7 @@ import { runSandboxedJs, checkCodeRunRate } from "../src/app/api/code/run/route"
 import { calculateUserXp } from "../src/app/api/leaderboard/route";
 import { signJWT, verifyJWT } from "../src/lib/jwt";
 import { ENRICHMENTS } from "../prisma/seeders/seed-enrichments";
+import { CPNS_COURSES } from "../prisma/seeders/seed-cpns";
 
 describe("Learnify Sandboxed Code Runner", () => {
   it("executes JavaScript safely and captures console.log", () => {
@@ -77,6 +78,50 @@ describe("Learnify Course Enrichments", () => {
         expect(q.correctOption).toBeGreaterThanOrEqual(0);
         expect(q.correctOption).toBeLessThan(q.options.length);
       }
+    }
+  });
+});
+
+describe("Learnify CPNS Courses", () => {
+  it("provides 3 complete CPNS courses with detailed lessons and valid quizzes", () => {
+    expect(CPNS_COURSES.length).toBe(3);
+    const seenCourseSlugs = new Set<string>();
+    const seenLessonSlugs = new Set<string>();
+
+    for (const course of CPNS_COURSES) {
+      expect(course.slug.length).toBeGreaterThan(0);
+      expect(seenCourseSlugs.has(course.slug)).toBe(false);
+      seenCourseSlugs.add(course.slug);
+      expect(course.category).toBe("CPNS & ASN");
+      expect(course.sections.length).toBeGreaterThanOrEqual(2);
+
+      let courseQuizCount = 0;
+      for (const section of course.sections) {
+        expect(section.lessons.length).toBeGreaterThanOrEqual(1);
+        const sectionLessonSlugs = new Set(section.lessons.map((l) => l.slug));
+
+        for (const lesson of section.lessons) {
+          expect(seenLessonSlugs.has(lesson.slug)).toBe(false);
+          seenLessonSlugs.add(lesson.slug);
+          const minLen = lesson.contentType === "quiz" ? 250 : 1000;
+          expect(lesson.bodyText.trim().length).toBeGreaterThanOrEqual(minLen);
+        }
+
+        if (section.quizzes) {
+          expect(sectionLessonSlugs.has(section.quizzes.lessonSlug)).toBe(true);
+          expect(section.quizzes.items.length).toBeGreaterThanOrEqual(3);
+          courseQuizCount += section.quizzes.items.length;
+
+          for (const q of section.quizzes.items) {
+            expect(q.options.length).toBe(4);
+            expect(q.correctOption).toBeGreaterThanOrEqual(0);
+            expect(q.correctOption).toBeLessThan(q.options.length);
+            expect(q.explanation.trim().length).toBeGreaterThan(20);
+          }
+        }
+      }
+
+      expect(courseQuizCount).toBeGreaterThanOrEqual(4);
     }
   });
 });

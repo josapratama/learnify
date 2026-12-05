@@ -110,6 +110,20 @@ export async function seedLearningPaths(prisma: PrismaClient) {
         "algoritma-struktur-data-cs",
       ],
     },
+    {
+      title: "Jalur Sukses Lolos CPNS (SKD + SKB)",
+      slug: "jalur-sukses-cpns",
+      description:
+        "Persiapan lengkap seleksi CPNS mulai dari SKD (TWK, TIU, TKP), strategi CAT BKN, hingga persiapan SKB.",
+      level: "beginner",
+      color: "#dc2626",
+      orderIndex: 7,
+      courseSlugs: [
+        "cpns-twk-lengkap",
+        "cpns-tiu-lengkap",
+        "cpns-tkp-skb-lengkap",
+      ],
+    },
   ];
 
   for (const pathData of paths) {
