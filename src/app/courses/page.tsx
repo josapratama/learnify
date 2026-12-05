@@ -71,6 +71,7 @@ export default async function CoursesCatalogPage({
     { name: "Internet of Things", icon: Cpu, count: countMap["Internet of Things"] || 0 },
     { name: "Web Development", icon: Globe, count: countMap["Web Development"] || 0 },
     { name: "Fundamental", icon: BookOpen, count: countMap["Fundamental"] || 0 },
+    { name: "CPNS & ASN", icon: Sparkles, count: countMap["CPNS & ASN"] || 0 },
   ];
 
   // Build filters dynamically
@@ -86,7 +87,7 @@ export default async function CoursesCatalogPage({
     });
   }
   if (category) andFilters.push({ category: { equals: category } });
-  if (level) andFilters.push({ level: { equals: level } });
+  if (level) andFilters.push({ level: { equals: level, mode: "insensitive" } });
   if (price === "free") andFilters.push({ price: { equals: 0 } });
   if (price === "paid") andFilters.push({ price: { gt: 0 } });
 

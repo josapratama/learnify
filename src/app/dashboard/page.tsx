@@ -15,6 +15,7 @@ import {
   Zap,
   Medal,
   Heart,
+  Target,
 } from "lucide-react";
 import { requireValidUser } from "@/lib/auth";
 import prisma from "@/lib/prisma";
@@ -260,6 +261,13 @@ export default async function DashboardPage() {
             <span>Catatan</span>
           </Link>
           <Link
+            href="/review-quiz"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300 text-xs font-bold shrink-0 border border-gray-200 dark:border-gray-800"
+          >
+            <Target className="w-4 h-4 text-red-500" />
+            <span>Review Salah</span>
+          </Link>
+          <Link
             href="/profile"
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300 text-xs font-bold shrink-0 border border-gray-200 dark:border-gray-800"
           >
@@ -303,6 +311,13 @@ export default async function DashboardPage() {
                 >
                   <FileText className="w-4 h-4 shrink-0 text-emerald-500" />
                   <span>Catatan Saya</span>
+                </Link>
+                <Link
+                  href="/review-quiz"
+                  className="flex items-center gap-3 px-4 py-3 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/60 rounded-2xl font-bold transition text-sm"
+                >
+                  <Target className="w-4 h-4 shrink-0 text-red-500" />
+                  <span>Bank Soal Salah</span>
                 </Link>
                 <Link
                   href="/wishlist"

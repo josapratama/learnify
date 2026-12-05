@@ -1,16 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
   XCircle,
   HelpCircle,
+  ChevronLeft,
   ChevronRight,
   AlertCircle,
   FileCheck2,
   RotateCcw,
   Sparkles,
+  Clock,
+  Flag,
+  Trophy,
+  Timer,
 } from "lucide-react";
+import { computeQuizScore, formatCountdown } from "@/lib/quiz-utils";
 
 interface QuizQuestion {
   id: string;
@@ -20,77 +26,185 @@ interface QuizQuestion {
   explanation: string | null;
 }
 
+interface QuizAttemptRecord {
+  id: string;
+  score: number;
+  createdAt: string;
+}
+
 interface QuizPlayerProps {
   quizzes: QuizQuestion[];
   lessonId: string;
   onComplete?: () => void;
 }
 
+type QuizMode = "practice" | "cat";
+
+const CAT_SECONDS_PER_QUESTION = 90;
+
 export default function QuizPlayer({
   quizzes,
   lessonId,
   onComplete,
 }: QuizPlayerProps) {
+  const [mode, setMode] = useState<QuizMode>("practice");
   const [currentIdx, setCurrentIdx] = useState(0);
-  const [selectedOption, setSelectedOption] = useState<number | null>(null);
-  const [isAnswered, setIsAnswered] = useState(false);
-  const [score, setScore] = useState(0);
+  const [selectedAnswers, setSelectedAnswers] = useState<(number | null)[]>(
+    () => quizzes.map(() => null),
+  );
+  const [checkedQuestions, setCheckedQuestions] = useState<boolean[]>(() =>
+    quizzes.map(() => false),
+  );
+  const [flaggedQuestions, setFlaggedQuestions] = useState<boolean[]>(() =>
+    quizzes.map(() => false),
+  );
   const [showResult, setShowResult] = useState(false);
-  const [userAnswers, setUserAnswers] = useState<number[]>([]);
   const [showReview, setShowReview] = useState(false);
+  const [attempts, setAttempts] = useState<QuizAttemptRecord[]>([]);
+  const [timeLeft, setTimeLeft] = useState(
+    () => Math.max(60, quizzes.length * CAT_SECONDS_PER_QUESTION),
+  );
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  const totalTime = Math.max(60, quizzes.length * CAT_SECONDS_PER_QUESTION);
+
+  // Fetch riwayat QuizAttempt saat mount
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/quizzes/attempts?lessonId=${encodeURIComponent(lessonId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && Array.isArray(data)) {
+          setAttempts(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [lessonId]);
+
+  const saveAttempt = useCallback(
+    async (finalScore: number, finalAnswers: (number | null)[]) => {
+      try {
+        const res = await fetch("/api/quizzes/attempts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            lessonId,
+            score: finalScore,
+            answers: finalAnswers.map((a) => (a === null ? -1 : a)),
+          }),
+        });
+        if (res.ok) {
+          const created = await res.json();
+          if (created?.id) {
+            setAttempts((prev) => [created, ...prev].slice(0, 5));
+          }
+        }
+      } catch (error) {
+        console.error("Failed to save attempt", error);
+      }
+    },
+    [lessonId],
+  );
+
+  const finishQuiz = useCallback(
+    (answersToGrade: (number | null)[]) => {
+      const result = computeQuizScore(
+        quizzes.map((q) => q.correctOption),
+        answersToGrade,
+      );
+      setElapsedSeconds(totalTime - timeLeft);
+      setShowResult(true);
+      saveAttempt(result.correctCount, answersToGrade);
+      onComplete?.();
+    },
+    [quizzes, totalTime, timeLeft, saveAttempt, onComplete],
+  );
+
+  // Countdown timer khusus Mode Simulasi CAT
+  useEffect(() => {
+    if (mode !== "cat" || showResult || quizzes.length === 0) return;
+    if (timeLeft <= 0) {
+      finishQuiz(selectedAnswers);
+      return;
+    }
+    const timer = setInterval(() => {
+      setTimeLeft((prev) => prev - 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [mode, showResult, quizzes.length, timeLeft, finishQuiz, selectedAnswers]);
+
+  const resetState = (nextMode: QuizMode) => {
+    setMode(nextMode);
+    setCurrentIdx(0);
+    setSelectedAnswers(quizzes.map(() => null));
+    setCheckedQuestions(quizzes.map(() => false));
+    setFlaggedQuestions(quizzes.map(() => false));
+    setShowResult(false);
+    setShowReview(false);
+    setTimeLeft(Math.max(60, quizzes.length * CAT_SECONDS_PER_QUESTION));
+    setElapsedSeconds(0);
+  };
+
+  const bestAttempt = useMemo(() => {
+    if (attempts.length === 0) return null;
+    return attempts.reduce((max, a) => (a.score > max.score ? a : max), attempts[0]);
+  }, [attempts]);
+
+  if (quizzes.length === 0) {
+    return (
+      <div className="bg-white dark:bg-gray-800 p-8 rounded-2xl border border-gray-100 dark:border-gray-700 text-center text-sm text-gray-500 dark:text-gray-400">
+        Belum ada soal kuis untuk materi ini.
+      </div>
+    );
+  }
 
   const currentQuiz = quizzes[currentIdx];
+  const selectedOption = selectedAnswers[currentIdx];
+  const isAnswered = checkedQuestions[currentIdx];
+  const answeredCount = selectedAnswers.filter((a) => a !== null).length;
 
-  const handleAnswer = () => {
+  const handleSelectOption = (optIdx: number) => {
+    if (mode === "practice" && isAnswered) return;
+    setSelectedAnswers((prev) => {
+      const next = [...prev];
+      next[currentIdx] = optIdx;
+      return next;
+    });
+  };
+
+  const handleCheckPracticeAnswer = () => {
     if (selectedOption === null) return;
-    const newAnswers = [...userAnswers, selectedOption];
-    setUserAnswers(newAnswers);
-    if (selectedOption === currentQuiz.correctOption) setScore(score + 1);
-    setIsAnswered(true);
+    setCheckedQuestions((prev) => {
+      const next = [...prev];
+      next[currentIdx] = true;
+      return next;
+    });
   };
 
-  const saveAttempt = async (finalScore: number, finalAnswers: number[]) => {
-    try {
-      await fetch("/api/quizzes/attempts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          lessonId,
-          score: finalScore,
-          answers: finalAnswers,
-        }),
-      });
-    } catch (error) {
-      console.error("Failed to save attempt", error);
-    }
+  const toggleFlag = () => {
+    setFlaggedQuestions((prev) => {
+      const next = [...prev];
+      next[currentIdx] = !next[currentIdx];
+      return next;
+    });
   };
 
-  const nextQuestion = () => {
+  const handleNextOrFinish = () => {
     if (currentIdx + 1 < quizzes.length) {
       setCurrentIdx(currentIdx + 1);
-      setSelectedOption(null);
-      setIsAnswered(false);
     } else {
-      setShowResult(true);
-      saveAttempt(score, userAnswers);
-      onComplete?.();
+      finishQuiz(selectedAnswers);
     }
-  };
-
-  const handleResetQuiz = () => {
-    setCurrentIdx(0);
-    setSelectedOption(null);
-    setIsAnswered(false);
-    setScore(0);
-    setShowResult(false);
-    setUserAnswers([]);
-    setShowReview(false);
   };
 
   if (showResult) {
-    const passed = quizzes.length > 0 ? score / quizzes.length >= 0.7 : false;
-    const percentScore =
-      quizzes.length > 0 ? Math.round((score / quizzes.length) * 100) : 0;
+    const result = computeQuizScore(
+      quizzes.map((q) => q.correctOption),
+      selectedAnswers,
+    );
 
     return (
       <div className="bg-white dark:bg-gray-800 p-6 sm:p-10 rounded-3xl border border-gray-100 dark:border-gray-700 shadow-sm transition-all">
@@ -98,27 +212,46 @@ export default function QuizPlayer({
         <div className="text-center mb-8">
           <div
             className={`w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-5 ${
-              passed
+              result.passed
                 ? "bg-green-100 dark:bg-green-900/40 text-green-600"
                 : "bg-red-100 dark:bg-red-900/40 text-red-600"
             }`}
           >
-            {passed ? (
+            {result.passed ? (
               <CheckCircle2 className="w-10 h-10" />
             ) : (
               <XCircle className="w-10 h-10" />
             )}
           </div>
           <h2 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white mb-2">
-            {passed ? "🎉 Selamat! Kamu Berhasil Lulus" : "💪 Ayo Coba Lagi!"}
+            {result.passed
+              ? "🎉 Selamat! Kamu Berhasil Lulus"
+              : "💪 Ayo Coba Lagi!"}
           </h2>
-          <p className="text-gray-500 dark:text-gray-400 text-sm mb-4">
+          <p className="text-gray-500 dark:text-gray-400 text-sm mb-3">
             Skor kamu:{" "}
             <span className="font-black text-gray-900 dark:text-white">
-              {score} dari {quizzes.length} Soal Benar
+              {result.correctCount} dari {result.total} Soal Benar
             </span>{" "}
-            ({percentScore}%)
+            ({result.percent}%)
+            {mode === "cat" && (
+              <span className="ml-2 inline-flex items-center gap-1 text-xs font-bold text-blue-600 dark:text-blue-400">
+                <Timer className="w-3.5 h-3.5" /> Waktu:{" "}
+                {formatCountdown(elapsedSeconds)}
+              </span>
+            )}
           </p>
+
+          {bestAttempt && (
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-bold mb-5">
+              <Trophy className="w-3.5 h-3.5" />
+              <span>
+                Skor Terbaik: {bestAttempt.score}/{quizzes.length} (
+                {Math.round((bestAttempt.score / quizzes.length) * 100)}%) ·{" "}
+                {attempts.length} percobaan tersimpan
+              </span>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button
@@ -126,11 +259,15 @@ export default function QuizPlayer({
               className="inline-flex items-center gap-2 bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200 px-6 py-3 rounded-xl font-bold text-sm hover:bg-gray-200 dark:hover:bg-gray-600 transition"
             >
               <FileCheck2 className="w-4 h-4 text-blue-500" />
-              <span>{showReview ? "Tutup Tinjauan" : "Tinjau Kunci Jawaban & Pembahasan"}</span>
+              <span>
+                {showReview
+                  ? "Tutup Tinjauan"
+                  : "Tinjau Kunci Jawaban & Pembahasan"}
+              </span>
             </button>
 
             <button
-              onClick={handleResetQuiz}
+              onClick={() => resetState(mode)}
               className="inline-flex items-center gap-2 bg-blue-600 text-white px-6 py-3 rounded-xl font-bold text-sm hover:bg-blue-700 transition shadow-md shadow-blue-500/20"
             >
               <RotateCcw className="w-4 h-4" />
@@ -148,7 +285,7 @@ export default function QuizPlayer({
             </h3>
 
             {quizzes.map((quiz, qIdx) => {
-              const studentAnswerIdx = userAnswers[qIdx];
+              const studentAnswerIdx = selectedAnswers[qIdx];
               const isCorrect = studentAnswerIdx === quiz.correctOption;
 
               return (
@@ -177,7 +314,10 @@ export default function QuizPlayer({
                         </>
                       ) : (
                         <>
-                          <XCircle className="w-3.5 h-3.5" /> Kurang Tepat
+                          <XCircle className="w-3.5 h-3.5" />{" "}
+                          {studentAnswerIdx === null
+                            ? "Belum Dijawab"
+                            : "Kurang Tepat"}
                         </>
                       )}
                     </span>
@@ -187,7 +327,6 @@ export default function QuizPlayer({
                     {quiz.question}
                   </p>
 
-                  {/* Options List */}
                   <div className="space-y-2 mb-4">
                     {quiz.options.map((opt, oIdx) => {
                       const isChosen = studentAnswerIdx === oIdx;
@@ -220,7 +359,6 @@ export default function QuizPlayer({
                     })}
                   </div>
 
-                  {/* Explanation text */}
                   {quiz.explanation && (
                     <div className="p-3.5 rounded-xl bg-white/80 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 text-xs text-gray-700 dark:text-gray-300 flex items-start gap-2.5">
                       <AlertCircle className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" />
@@ -242,62 +380,179 @@ export default function QuizPlayer({
   }
 
   return (
-    <div className="bg-white dark:bg-gray-800 p-6 sm:p-8 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm">
+    <div className="bg-white dark:bg-gray-800 p-6 sm:p-8 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm space-y-6">
+      {/* Top Mode & History Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-gray-100 dark:border-gray-700">
+        <div className="inline-flex rounded-xl bg-gray-100 dark:bg-gray-700/70 p-1">
+          <button
+            type="button"
+            onClick={() => resetState("practice")}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+              mode === "practice"
+                ? "bg-white dark:bg-gray-800 text-blue-600 dark:text-blue-400 shadow-xs"
+                : "text-gray-600 dark:text-gray-300 hover:text-gray-900"
+            }`}
+          >
+            Mode Latihan
+          </button>
+          <button
+            type="button"
+            onClick={() => resetState("cat")}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
+              mode === "cat"
+                ? "bg-white dark:bg-gray-800 text-red-600 dark:text-red-400 shadow-xs"
+                : "text-gray-600 dark:text-gray-300 hover:text-gray-900"
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>Simulasi CAT</span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {bestAttempt && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-bold">
+              <Trophy className="w-3.5 h-3.5" />
+              Terbaik: {bestAttempt.score}/{quizzes.length}
+            </span>
+          )}
+          {mode === "cat" && (
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black border ${
+                timeLeft <= 60
+                  ? "bg-red-50 dark:bg-red-900/30 border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 animate-pulse"
+                  : "bg-blue-50 dark:bg-blue-900/30 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300"
+              }`}
+            >
+              <Timer className="w-3.5 h-3.5" />
+              {formatCountdown(timeLeft)}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Question Number Grid */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {quizzes.map((q, idx) => {
+            const isCurrent = idx === currentIdx;
+            const isFlagged = flaggedQuestions[idx];
+            const isFilled = selectedAnswers[idx] !== null;
+            const isChecked = checkedQuestions[idx];
+            const isPracticeCorrect =
+              mode === "practice" &&
+              isChecked &&
+              selectedAnswers[idx] === q.correctOption;
+            const isPracticeWrong =
+              mode === "practice" &&
+              isChecked &&
+              selectedAnswers[idx] !== q.correctOption;
+
+            let badgeClass =
+              "bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 border-transparent";
+            if (isPracticeCorrect) {
+              badgeClass =
+                "bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300 border-green-400";
+            } else if (isPracticeWrong) {
+              badgeClass =
+                "bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300 border-red-400";
+            } else if (isFlagged) {
+              badgeClass =
+                "bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 border-amber-400";
+            } else if (isFilled) {
+              badgeClass =
+                "bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 border-blue-400";
+            }
+
+            return (
+              <button
+                key={q.id}
+                type="button"
+                onClick={() => setCurrentIdx(idx)}
+                className={`w-8 h-8 rounded-lg text-xs font-bold border transition ${badgeClass} ${
+                  isCurrent ? "ring-2 ring-blue-500 ring-offset-1 dark:ring-offset-gray-800" : ""
+                }`}
+              >
+                {idx + 1}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={toggleFlag}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+            flaggedQuestions[currentIdx]
+              ? "bg-amber-100 dark:bg-amber-900/40 border-amber-400 text-amber-800 dark:text-amber-300"
+              : "bg-gray-50 dark:bg-gray-700/60 border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-amber-50"
+          }`}
+        >
+          <Flag className="w-3.5 h-3.5" />
+          <span>{flaggedQuestions[currentIdx] ? "Ditandai Ragu" : "Tandai Ragu"}</span>
+        </button>
+      </div>
+
       {/* Progress */}
-      <div className="flex justify-between items-center mb-8">
+      <div className="flex justify-between items-center">
         <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400 font-bold text-sm">
           <HelpCircle className="w-5 h-5" />
           <span>
-            Pertanyaan {currentIdx + 1} dari {quizzes.length}
+            Pertanyaan {currentIdx + 1} dari {quizzes.length} ({answeredCount}{" "}
+            terjawab)
           </span>
         </div>
-        <div className="w-32 bg-gray-100 dark:bg-gray-700 h-2 rounded-full overflow-hidden">
+        <div className="w-28 bg-gray-100 dark:bg-gray-700 h-2 rounded-full overflow-hidden">
           <div
-            className="bg-blue-600 h-full transition-all duration-500"
-            style={{ width: `${((currentIdx + 1) / quizzes.length) * 100}%` }}
+            className="bg-blue-600 h-full transition-all duration-300"
+            style={{ width: `${(answeredCount / quizzes.length) * 100}%` }}
           />
         </div>
       </div>
 
-      <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-8 leading-relaxed">
+      <h3 className="text-lg sm:text-xl font-bold text-gray-900 dark:text-white leading-relaxed">
         {currentQuiz.question}
       </h3>
 
       {/* Options */}
-      <div className="space-y-3 mb-10">
-        {currentQuiz.options.map((option, idx) => (
-          <button
-            key={idx}
-            disabled={isAnswered}
-            onClick={() => setSelectedOption(idx)}
-            className={`w-full text-left p-4 rounded-xl border-2 transition flex items-center justify-between ${
-              isAnswered
-                ? idx === currentQuiz.correctOption
-                  ? "bg-green-50 dark:bg-green-900/30 border-green-500 text-green-700 dark:text-green-400"
+      <div className="space-y-3">
+        {currentQuiz.options.map((option, idx) => {
+          const showPracticeFeedback = mode === "practice" && isAnswered;
+          return (
+            <button
+              key={idx}
+              type="button"
+              disabled={showPracticeFeedback}
+              onClick={() => handleSelectOption(idx)}
+              className={`w-full text-left p-4 rounded-xl border-2 transition flex items-center justify-between ${
+                showPracticeFeedback
+                  ? idx === currentQuiz.correctOption
+                    ? "bg-green-50 dark:bg-green-900/30 border-green-500 text-green-700 dark:text-green-400"
+                    : selectedOption === idx
+                      ? "bg-red-50 dark:bg-red-900/30 border-red-500 text-red-700 dark:text-red-400"
+                      : "bg-white dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-400 dark:text-gray-500"
                   : selectedOption === idx
-                    ? "bg-red-50 dark:bg-red-900/30 border-red-500 text-red-700 dark:text-red-400"
-                    : "bg-white dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-400 dark:text-gray-500"
-                : selectedOption === idx
-                  ? "bg-blue-50 dark:bg-blue-900/30 border-blue-600 text-blue-700 dark:text-blue-400"
-                  : "bg-white dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:border-blue-200 dark:hover:border-blue-500 hover:bg-gray-50 dark:hover:bg-gray-600"
-            }`}
-          >
-            <span className="font-medium">{option}</span>
-            {isAnswered && idx === currentQuiz.correctOption && (
-              <CheckCircle2 className="w-5 h-5 shrink-0" />
-            )}
-            {isAnswered &&
-              selectedOption === idx &&
-              idx !== currentQuiz.correctOption && (
-                <XCircle className="w-5 h-5 shrink-0" />
+                    ? "bg-blue-50 dark:bg-blue-900/30 border-blue-600 text-blue-700 dark:text-blue-400"
+                    : "bg-white dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:border-blue-200 dark:hover:border-blue-500 hover:bg-gray-50 dark:hover:bg-gray-600"
+              }`}
+            >
+              <span className="font-medium">{option}</span>
+              {showPracticeFeedback && idx === currentQuiz.correctOption && (
+                <CheckCircle2 className="w-5 h-5 shrink-0" />
               )}
-          </button>
-        ))}
+              {showPracticeFeedback &&
+                selectedOption === idx &&
+                idx !== currentQuiz.correctOption && (
+                  <XCircle className="w-5 h-5 shrink-0" />
+                )}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Explanation */}
-      {isAnswered && currentQuiz.explanation && (
-        <div className="mb-10 p-4 bg-blue-50 dark:bg-blue-900/20 rounded-xl border border-blue-100 dark:border-blue-800 flex gap-3">
+      {/* Explanation (Practice mode only) */}
+      {mode === "practice" && isAnswered && currentQuiz.explanation && (
+        <div className="p-4 bg-blue-50 dark:bg-blue-900/20 rounded-xl border border-blue-100 dark:border-blue-800 flex gap-3">
           <AlertCircle className="w-5 h-5 text-blue-500 shrink-0 mt-0.5" />
           <div className="text-sm text-gray-600 dark:text-gray-300 italic">
             <span className="font-bold text-gray-800 dark:text-white not-italic block mb-1">
@@ -308,25 +563,61 @@ export default function QuizPlayer({
         </div>
       )}
 
-      {/* Action */}
-      <div className="flex justify-end">
-        {!isAnswered ? (
-          <button
-            onClick={handleAnswer}
-            disabled={selectedOption === null}
-            className="bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 px-10 py-3 rounded-xl font-bold hover:bg-gray-800 dark:hover:bg-white transition disabled:opacity-50"
-          >
-            Jawab
-          </button>
-        ) : (
-          <button
-            onClick={nextQuestion}
-            className="bg-blue-600 text-white px-10 py-3 rounded-xl font-bold hover:bg-blue-700 transition flex items-center gap-2"
-          >
-            {currentIdx + 1 === quizzes.length ? "Lihat Hasil" : "Lanjut"}
-            <ChevronRight className="w-5 h-5" />
-          </button>
-        )}
+      {/* Navigation & Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <button
+          type="button"
+          disabled={currentIdx === 0}
+          onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
+          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 text-xs font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-40 transition"
+        >
+          <ChevronLeft className="w-4 h-4" />
+          <span>Sebelumnya</span>
+        </button>
+
+        <div className="flex items-center gap-2.5">
+          {mode === "practice" ? (
+            !isAnswered ? (
+              <button
+                type="button"
+                onClick={handleCheckPracticeAnswer}
+                disabled={selectedOption === null}
+                className="bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 px-8 py-2.5 rounded-xl font-bold text-sm hover:bg-gray-800 dark:hover:bg-white transition disabled:opacity-50"
+              >
+                Periksa Jawaban
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleNextOrFinish}
+                className="bg-blue-600 text-white px-8 py-2.5 rounded-xl font-bold text-sm hover:bg-blue-700 transition flex items-center gap-2"
+              >
+                {currentIdx + 1 === quizzes.length ? "Lihat Hasil" : "Lanjut"}
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            )
+          ) : (
+            <>
+              {currentIdx + 1 < quizzes.length && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentIdx((i) => i + 1)}
+                  className="bg-blue-600 text-white px-6 py-2.5 rounded-xl font-bold text-sm hover:bg-blue-700 transition flex items-center gap-1.5"
+                >
+                  <span>Berikutnya</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => finishQuiz(selectedAnswers)}
+                className="bg-red-600 text-white px-6 py-2.5 rounded-xl font-bold text-sm hover:bg-red-700 transition shadow-sm"
+              >
+                Selesai & Kumpulkan ({answeredCount}/{quizzes.length})
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

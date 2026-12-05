@@ -50,14 +50,14 @@ export default function CourseFilters({
           Level
         </span>
         <select
-          value={initialLevel || ""}
+          value={initialLevel ? initialLevel.toLowerCase() : ""}
           onChange={(e) => updateFilter("level", e.target.value)}
           className="bg-gray-50 dark:bg-gray-800 border-none rounded-xl text-xs font-bold text-gray-700 dark:text-gray-200 focus:ring-2 focus:ring-blue-500 py-2.5 px-4 outline-none cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 transition"
         >
           <option value="">Semua Level</option>
-          <option value="BEGINNER">Beginner</option>
-          <option value="INTERMEDIATE">Intermediate</option>
-          <option value="ADVANCED">Advanced</option>
+          <option value="beginner">Beginner</option>
+          <option value="intermediate">Intermediate</option>
+          <option value="advanced">Advanced</option>
         </select>
       </div>
 

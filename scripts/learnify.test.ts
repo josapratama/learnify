@@ -4,6 +4,7 @@ import { calculateUserXp } from "../src/app/api/leaderboard/route";
 import { signJWT, verifyJWT } from "../src/lib/jwt";
 import { ENRICHMENTS } from "../prisma/seeders/seed-enrichments";
 import { CPNS_COURSES } from "../prisma/seeders/seed-cpns";
+import { computeQuizScore, formatCountdown } from "../src/lib/quiz-utils";
 
 describe("Learnify Sandboxed Code Runner", () => {
   it("executes JavaScript safely and captures console.log", () => {
@@ -123,5 +124,26 @@ describe("Learnify CPNS Courses", () => {
 
       expect(courseQuizCount).toBeGreaterThanOrEqual(4);
     }
+  });
+});
+
+describe("Learnify Quiz Utils", () => {
+  it("computes quiz score, percentage, and passing status accurately", () => {
+    const res = computeQuizScore([0, 1, 2, 3], [0, 1, 2, null]);
+    expect(res.correctCount).toBe(3);
+    expect(res.total).toBe(4);
+    expect(res.percent).toBe(75);
+    expect(res.passed).toBe(true);
+
+    const failRes = computeQuizScore([0, 1, 2, 3], [0, 0, 0, 0]);
+    expect(failRes.correctCount).toBe(1);
+    expect(failRes.percent).toBe(25);
+    expect(failRes.passed).toBe(false);
+  });
+
+  it("formats countdown seconds as MM:SS", () => {
+    expect(formatCountdown(0)).toBe("00:00");
+    expect(formatCountdown(90)).toBe("01:30");
+    expect(formatCountdown(605)).toBe("10:05");
   });
 });
